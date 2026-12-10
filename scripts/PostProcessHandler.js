@@ -116,6 +116,17 @@ class PostProcessHandler {
         this.fxaaPass.uniforms[ 'resolution' ].value.x = 1 / (this.width * this.pixelRatio);
         this.fxaaPass.uniforms[ 'resolution' ].value.y = 1 / (this.height * this.pixelRatio);
     }
+
+    // EffectComposer.dispose() frees only its own two buffers and copy pass. Each pass owns
+    // its render targets (bloom keeps a mip chain, afterimage two history buffers) and
+    // materials, and they stay on the GPU until the pass itself is disposed.
+    dispose(){
+        for (const pass of this.composer.passes) {
+            if (pass.dispose) pass.dispose();
+        }
+        this.composer.passes.length = 0;
+        this.composer.dispose();
+    }
 }
 
 export {PostProcessHandler};

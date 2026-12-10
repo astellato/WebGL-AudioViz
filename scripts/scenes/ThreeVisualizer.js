@@ -106,6 +106,8 @@ class ThreeVisualizer {
         this.onDispose();
         this.scene.traverse((object) => {
             if (object.geometry && object.geometry.dispose) object.geometry.dispose();
+            // The per-instance matrix and color buffers belong to the mesh, not its geometry.
+            if (object.isInstancedMesh) object.dispose();
             if (object.material) {
                 const materials = Array.isArray(object.material) ? object.material : [object.material];
                 for (const material of materials) {
@@ -113,8 +115,9 @@ class ThreeVisualizer {
                 }
             }
         });
-        if (this.postProcess && this.postProcess.composer && this.postProcess.composer.dispose) {
-            this.postProcess.composer.dispose();
+        if (this.postProcess) {
+            this.postProcess.dispose();
+            this.postProcess = null;
         }
         this.active = false;
     }
