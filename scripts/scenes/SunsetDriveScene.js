@@ -1,0 +1,331 @@
+/*
+    SunsetDriveScene.js - a drive down a low-poly valley into a setting sun.
+
+    The ground is a dense lattice of triangles rolling toward the camera. The
+    live spectrum is written into the mountains at the horizon and rolls in
+    with them, bass speeds the drive up and swells the peaks, and each beat
+    sends a shockwave in from the horizon. Overhead, clouds drift left to right
+    across a whole sun whose corona breathes with the bass; the treble sets the
+    stars twinkling and the biggest hits throw a shooting star. The shaders
+    live in shaders/SunsetDrive.js.
+
+    Copyright © 2021 Anthony Stellato
+*/
+
+import * as THREE from 'three';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { ThreeVisualizer } from './ThreeVisualizer.js';
+import { SUNSET_DRIVE as drive } from '../config.js';
+import {
+    terrainVertex, terrainFragment, skyVertex, skyFragment, driveFinish,
+} from '../shaders/SunsetDrive.js';
+
+const ease = (dt, seconds) => -Math.expm1(-dt / seconds);
+
+// Uniform name for each colour of a variant.
+const COLORS = {
+    uSkyTop: (v) => v.sky[0], uSkyMid: (v) => v.sky[1], uHorizon: (v) => v.sky[2],
+    uSunTop: (v) => v.sun[0], uSunBottom: (v) => v.sun[1], uGlow: (v) => v.glow,
+    uLine: (v) => v.line, uHot: (v) => v.hot, uFillLow: (v) => v.fill[0], uFillHigh: (v) => v.fill[1],
+    uCloudShade: (v) => v.cloud[0], uCloudLit: (v) => v.cloud[1],
+};
+
+/** Log spaced FFT bin edges for each spectrum column; every column gets at least one bin. */
+function spectrumEdges([low, high], columns) {
+    const edges = [];
+    for (let i = 0; i <= columns; i++) {
+        const edge = Math.round(low * (high / low) ** (i / columns));
+        edges.push(i === 0 ? edge : Math.max(edge, edges[i - 1] + 1));
+    }
+    return edges;
+}
+
+/** The loudest bin in each column, so a single strong partial still raises a ridge. */
+function columnLevels(spectrum, edges, out) {
+    for (let i = 0; i < out.length; i++) {
+        let level = 0;
+        for (let b = edges[i]; b < edges[i + 1] && b < spectrum.length; b++) level = Math.max(level, spectrum[b]);
+        out[i] = level;
+    }
+    return out;
+}
+
+/**
+ * The ground lattice: `columns` cells across, `rows` deep, starting `nearZ` rows
+ * behind the camera. Each cell is split along the diagonal that alternates like a
+ * checkerboard; the fragment shader draws the same diagonals.
+ */
+function terrainGeometry(columns, rows, cell, nearZ) {
+    const half = columns * cell / 2;
+    const positions = new Float32Array((columns + 1) * (rows + 1) * 3);
+    for (let j = 0, at = 0; j <= rows; j++) {
+        for (let i = 0; i <= columns; i++, at += 3) {
+            positions[at] = -half + i * cell;
+            positions[at + 2] = (nearZ - j) * cell;
+        }
+    }
+    const index = [];
+    const vertex = (i, j) => j * (columns + 1) + i;
+    for (let j = 0; j < rows; j++) {
+        for (let i = 0; i < columns; i++) {
+            const a = vertex(i, j), b = vertex(i + 1, j), c = vertex(i, j + 1), d = vertex(i + 1, j + 1);
+            // Wound counter-clockwise seen from above, so the faces point up.
+            if ((i + j) % 2 === 0) index.push(a, b, d, a, d, c);
+            else index.push(a, b, c, b, d, c);
+        }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setIndex(index);
+    return geometry;
+}
+
+class SunsetDriveScene extends ThreeVisualizer {
+    constructor(context) {
+        super({ ...sunsetDriveDefinition, renderer: context.renderer, context });
+        this.tier = context.platformMobile ? drive.mobile : drive.desktop;
+        this.columns = Math.round(2 * drive.halfWidth / this.tier.cell);
+        this.cell = 2 * drive.halfWidth / this.columns;
+        this.reach = this.tier.rows * this.cell;
+
+        this.clock = 0;
+        this.scroll = 0;
+        this.speed = drive.idleSpeed;
+        this.bass = this.mid = this.high = 0;
+        this.pulse = this.swell = 0;
+        this.frameTime = 1 / 60;
+        this.scale = 1;
+
+        this.edges = spectrumEdges(drive.spectrumBins, drive.spectrumColumns);
+        this.heard = new Float32Array(drive.spectrumColumns);
+        this.levels = new Float32Array(drive.spectrumColumns);
+        this.historyData = new Uint8Array(drive.spectrumColumns * drive.historyRows);
+        this.history = new THREE.DataTexture(this.historyData, drive.spectrumColumns, drive.historyRows,
+            THREE.RedFormat, THREE.UnsignedByteType);
+        this.history.minFilter = this.history.magFilter = THREE.LinearFilter;
+        this.history.needsUpdate = true;
+        this.written = this.farthestRow();
+
+        this.waveAge = [Infinity, Infinity, Infinity, Infinity];
+        this.nextWave = 0;
+        this.meteorWait = drive.meteorCooldown;
+        this.meteorAge = -1;
+
+        this.target = {};
+        const uniforms = {
+            uHistory: { value: this.history },
+            uScroll: { value: 0 }, uShift: { value: 0 }, uCell: { value: this.cell }, uSwell: { value: 0 },
+            uWaveZ: { value: new THREE.Vector4(-1e4, -1e4, -1e4, -1e4) }, uWaveAmp: { value: new THREE.Vector4() },
+            uEye: { value: new THREE.Vector3() },
+            uFogNear: { value: drive.fog[0] * this.reach }, uFogFar: { value: drive.fog[1] * this.reach },
+            uView: { value: new THREE.Matrix3() }, uLens: { value: new THREE.Vector2(1, 1) },
+            uDrift: { value: 0 },
+            uClouds: { value: drive.clouds.map((layer) => new THREE.Vector4(...layer)) },
+            uMeteor: { value: new THREE.Vector4(0, 0, 0, -1) },
+            uSunElevation: { value: drive.sunElevation }, uSunRadius: { value: drive.sunRadius },
+            uTime: { value: 0 }, uBass: { value: 0 }, uMid: { value: 0 }, uHigh: { value: 0 }, uPulse: { value: 0 },
+        };
+        for (const name of Object.keys(COLORS)) {
+            uniforms[name] = { value: new THREE.Color() };
+            this.target[name] = new THREE.Color();
+        }
+        this.uniforms = uniforms;
+        this.applyVariant(this.variants[0]);
+        for (const name of Object.keys(COLORS)) uniforms[name].value.copy(this.target[name]);
+
+        this.camera.near = 0.1;
+        this.camera.far = this.reach * 1.5;
+        this.fit(context.width || 1, context.height || 1, context.pixelRatio || 1);
+    }
+
+    configurePostProcess(handler) {
+        handler.addRenderPass(this.scene, this.camera);
+        handler.addUnrealBloomPass(0.38, 0.45, 0.72);
+        handler.addOutputPass();
+        this.finish = new ShaderPass(driveFinish);
+        this.finish.uniforms.uResolution.value = new THREE.Vector2(1, 1);
+        handler.addPass(this.finish);
+    }
+
+    build() {
+        const sky = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+            uniforms: this.uniforms, vertexShader: skyVertex, fragmentShader: skyFragment,
+            depthTest: false, depthWrite: false,
+        }));
+        sky.renderOrder = -1;
+        this.terrain = new THREE.Mesh(
+            terrainGeometry(this.columns, this.tier.rows, this.cell, drive.nearZ),
+            new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: terrainVertex, fragmentShader: terrainFragment }),
+        );
+        for (const mesh of [sky, this.terrain]) {
+            mesh.frustumCulled = false; // Both are placed by their shaders.
+            this.scene.add(mesh);
+        }
+    }
+
+    applyVariant(variant) {
+        const v = variant || this.variants[0];
+        for (const [name, pick] of Object.entries(COLORS)) this.target[name].set(pick(v));
+    }
+
+    /** The farthest ground row the mesh can show at the current scroll. */
+    farthestRow() {
+        return this.tier.rows - drive.nearZ + 2 * Math.floor(this.scroll / (2 * this.cell)) + 1;
+    }
+
+    /** Write the current spectrum into every ground row that came into view since the last frame. */
+    recordRows() {
+        const far = this.farthestRow();
+        const rows = drive.historyRows;
+        const columns = drive.spectrumColumns;
+        if (far - this.written > rows) this.written = far - rows;
+        while (this.written < far) {
+            this.written++;
+            const at = (((this.written % rows) + rows) % rows) * columns;
+            for (let i = 0; i < columns; i++) this.historyData[at + i] = Math.round(255 * this.levels[i]);
+            this.history.needsUpdate = true;
+        }
+    }
+
+    listen(audio, dt) {
+        const spectrum = audio.getSpectrum ? audio.getSpectrum() : null;
+        if (spectrum && spectrum.length) columnLevels(spectrum, this.edges, this.heard);
+        else this.heard.fill(0);
+        for (let i = 0; i < this.levels.length; i++) {
+            const seconds = this.heard[i] > this.levels[i] ? 1 / drive.spectrumRise : 1 / drive.spectrumFall;
+            this.levels[i] += (this.heard[i] - this.levels[i]) * ease(dt, seconds);
+        }
+        const band = (a, b) => (audio.getAverage(a) + audio.getAverage(b)) / 2;
+        const k = ease(dt, drive.bandSeconds);
+        this.bass += (band(0, 1) - this.bass) * k;
+        this.mid += (band(2, 3) - this.mid) * k;
+        this.high += (band(4, 5) - this.high) * k;
+    }
+
+    onBeat(strength) {
+        const s = Math.min(1, Math.max(0.35, strength || 0));
+        this.pulse = Math.max(this.pulse, s);
+        this.waveAge[this.nextWave] = 0;
+        this.uniforms.uWaveAmp.value.setComponent(this.nextWave, s);
+        this.nextWave = (this.nextWave + 1) % 4;
+        if (s >= drive.meteorStrength && this.meteorWait <= 0 && this.meteorAge < 0) {
+            this.meteorAge = 0;
+            this.meteorWait = drive.meteorCooldown;
+            const across = (Math.random() * 2 - 1) * 0.8;
+            // Fall away from the middle of the sky, so it never streaks across the sun.
+            const heading = across > 0 ? -0.35 - Math.random() * 0.5 : -Math.PI + 0.35 + Math.random() * 0.5;
+            this.uniforms.uMeteor.value.set(across, 0.35 + Math.random() * 0.25, heading, 0);
+        }
+    }
+
+    moveWaves(dt) {
+        const { uWaveZ, uWaveAmp } = this.uniforms;
+        for (let i = 0; i < 4; i++) {
+            this.waveAge[i] += dt;
+            const age = this.waveAge[i];
+            const z = -this.reach + drive.nearZ * this.cell + drive.waveSpeed * age;
+            uWaveZ.value.setComponent(i, Number.isFinite(age) ? z : -1e4);
+            if (age > drive.waveSeconds || z > 8) uWaveAmp.value.setComponent(i, 0);
+            else uWaveAmp.value.setComponent(i, uWaveAmp.value.getComponent(i) * Math.exp(-dt / drive.waveSeconds));
+        }
+    }
+
+    moveMeteor(dt) {
+        this.meteorWait -= dt;
+        if (this.meteorAge < 0) return;
+        this.meteorAge += dt / drive.meteorSeconds;
+        if (this.meteorAge >= 1) this.meteorAge = -1;
+        this.uniforms.uMeteor.value.w = this.meteorAge;
+    }
+
+    onUpdate(audio, beats, dt) {
+        const u = this.uniforms;
+        this.clock += dt;
+        this.listen(audio, dt);
+        this.pulse *= Math.exp(-dt / drive.pulseSeconds);
+        if (beats && beats.onBeat) this.onBeat(beats.strength);
+        this.swell += (this.pulse - this.swell) * ease(dt, 0.12);
+        this.moveWaves(dt);
+        this.moveMeteor(dt);
+
+        const speed = drive.idleSpeed + drive.bassSpeed * this.bass + drive.beatSpeed * this.pulse;
+        this.speed += (speed - this.speed) * ease(dt, drive.speedSeconds);
+        this.scroll += this.speed * dt;
+        // Wrap so the floats stay precise. The history and noise repeat over the same span.
+        const span = drive.wrap * this.cell;
+        if (this.scroll >= span) {
+            this.scroll -= span;
+            this.written -= drive.wrap;
+        }
+        this.recordRows();
+
+        u.uScroll.value = this.scroll;
+        u.uShift.value = this.scroll % (2 * this.cell);
+        u.uSwell.value = this.swell;
+        u.uTime.value = this.clock;
+        u.uBass.value = this.bass;
+        u.uMid.value = this.mid;
+        u.uHigh.value = this.high;
+        u.uPulse.value = this.pulse;
+        u.uDrift.value += dt * (1 + drive.cloudDriftMid * this.mid);
+        const blend = ease(dt, 0.8);
+        for (const name of Object.keys(COLORS)) u[name].value.lerp(this.target[name], blend);
+
+        this.finish.uniforms.uChroma.value = 0.007 * this.pulse;
+        this.finish.uniforms.uTime.value = this.clock % 100;
+
+        this.moveCamera();
+        this.keepUp(dt);
+    }
+
+    moveCamera() {
+        const t = this.clock;
+        const sway = Math.sin(t * 0.11);
+        const { camera } = this;
+        camera.position.set(1.2 * sway, drive.cameraHeight + 0.3 * this.bass + 0.08 * Math.sin(t * 0.37), 0);
+        camera.lookAt(0.5 * sway, drive.cameraHeight * 0.8, -40);
+        camera.rotateZ(-0.035 * sway);
+        camera.updateMatrixWorld();
+        this.uniforms.uEye.value.copy(camera.position);
+        this.uniforms.uView.value.setFromMatrix4(camera.matrixWorld);
+    }
+
+    onResize(width, height, pixelRatio) { this.fit(width, height, pixelRatio); }
+
+    /** Fit the lens to the screen and the buffers to the pixel budget. */
+    fit(width, height, pixelRatio) {
+        this.frame = [width, height, pixelRatio];
+        const aspect = width / height;
+        // Widen the lens on a tall screen so the sun and the valley both stay in.
+        const tangent = Math.tan(drive.cameraFov * Math.PI / 360) * Math.max(1, Math.min(1.6, 1 / aspect));
+        this.camera.fov = 2 * Math.atan(tangent) * 180 / Math.PI;
+        this.camera.aspect = aspect;
+        this.camera.updateProjectionMatrix();
+        this.uniforms.uLens.value.set(tangent * aspect, tangent);
+
+        const budget = Math.sqrt(this.tier.pixels / (width * height * pixelRatio ** 2));
+        const ratio = pixelRatio * Math.min(1, budget) * this.scale;
+        this.postProcess.setSize(width, height, ratio);
+        this.finish.uniforms.uResolution.value.set(width * ratio, height * ratio);
+    }
+
+    // Trade sharpness for speed when the GPU cannot keep up.
+    keepUp(dt) {
+        this.frameTime += (dt - this.frameTime) * ease(dt, 1.2);
+        if (this.frameTime < drive.slowFrameSeconds || this.scale <= drive.minScale) return;
+        this.scale = Math.max(drive.minScale, this.scale * 0.85);
+        this.frameTime = 1 / 60;
+        this.fit(...this.frame);
+    }
+
+    onDispose() {
+        this.history.dispose();
+    }
+}
+
+const sunsetDriveDefinition = {
+    id: 'sunset-drive', name: 'Sunset Drive', variants: drive.variants,
+    create: (context) => new SunsetDriveScene(context),
+};
+
+export { sunsetDriveDefinition, SunsetDriveScene, spectrumEdges, columnLevels, terrainGeometry };
