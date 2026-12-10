@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import basicSsl from '@vitejs/plugin-basic-ssl';
+import { butterchurnMegabuf } from './tools/butterchurnMegabuf.js';
 
 // Base matches the GitHub Pages project URL:
 // https://astellato.github.io/WebGL-AudioViz/
@@ -10,7 +11,9 @@ import basicSsl from '@vitejs/plugin-basic-ssl';
 // `host: true` binds to all interfaces so the LAN can reach it.
 export default defineConfig({
   base: '/WebGL-AudioViz/',
-  plugins: [basicSsl()],
+  // butterchurnMegabuf: see tools/butterchurnMegabuf.js. It is listed twice
+  // because the dev server prebundles butterchurn outside the plugin pipeline.
+  plugins: [basicSsl(), butterchurnMegabuf()],
   server: { host: true },
   preview: { host: true },
   // butterchurn (and its presets) ship as UMD/CJS bundles; prebundle them so
@@ -18,5 +21,6 @@ export default defineConfig({
   // as in the production build.
   optimizeDeps: {
     include: ['butterchurn', 'butterchurn-presets'],
+    rolldownOptions: { plugins: [butterchurnMegabuf()] },
   },
 });

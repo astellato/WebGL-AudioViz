@@ -67,6 +67,7 @@ scripts/
   PostProcessHandler.js / StableAfterimagePass.js   render post-processing
   SlidingAverage.js   rolling average used by the analyzer
 tests/                Vitest specs; mirrors the scripts/ tree
+tools/                build plugins and the offline audio harness
 public/               static assets (audio, images) copied into dist/
 docs/superpowers/     specs/ and plans/ from the design-first workflow
 .github/workflows/    deploy.yml — builds dist/ and publishes to Pages
@@ -123,6 +124,14 @@ runs its own WebGL2 engine on its own canvas, lazily imported. It is handed the
 raw `audioContext` and `audioNode` and does its **own** internal FFT/stereo
 analysis — it never consumes our `AudioAnalyzer` output, so don't try to feed it
 our spectrum. If WebGL2 is unavailable, activation shows a quiet note.
+
+Butterchurn 2.6.7 needs two memory fixes, both found in the Aurral TV port.
+First, it never deletes the warp and comp programs of a preset it replaces, so
+always load presets through `loadPresetReleasingPrograms`
+(`ButterchurnPrograms.js`), never `visualizer.loadPreset` directly. Second, it
+allocates up to ten `new Array(1048576)` per preset change.
+`tools/butterchurnMegabuf.js` rewrites them to `Float64Array` in the build and
+in the dev prebundle, and fails the build if an engine upgrade moves them.
 
 **State.** `ControlState` is the single source of truth (active scene/variant,
 drift settings, debug flags); it persists via `Persistence` (`localStorage`,
