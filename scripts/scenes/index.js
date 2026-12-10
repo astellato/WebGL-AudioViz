@@ -9,7 +9,7 @@
 */
 
 import { blobSceneDefinition } from './BlobScene.js';
-import { meshGridSceneDefinition } from './MeshGridScene.js';
+import { fairyDustSceneDefinition } from './FairyDustScene.js';
 import { tunnelSceneDefinition } from './TunnelScene.js';
 import { lightFallSceneDefinition } from './LightFallScene.js';
 import { particleDanceSceneDefinition } from './ParticleDanceScene.js';
@@ -18,7 +18,7 @@ import { witnessVaultDefinition } from './WitnessVaultScene.js';
 
 const SCENE_DEFINITIONS = [
     blobSceneDefinition,
-    meshGridSceneDefinition,
+    fairyDustSceneDefinition,
     tunnelSceneDefinition,
     lightFallSceneDefinition,
     particleDanceSceneDefinition,
