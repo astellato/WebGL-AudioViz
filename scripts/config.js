@@ -116,3 +116,51 @@ export const PARTICLE_LOOM = {
         { name: 'Confetti', colors: ['#ff576d', '#ffcd40'], folds: 6, speed: 0.40 },
     ],
 };
+
+// Audio Tunnel: a raymarched fractal pipe. Distances are in world units; the
+// pipe is about one unit in radius.
+export const TUNNEL = {
+    // Everything repeats after this distance, so the flight can wrap its position
+    // and stay inside float precision. Each variant's stride must divide it.
+    loop: 240,
+    radius: 1.15,       // the open bore
+    wall: 0.6,         // how deep the lattice goes before the outer shell
+    viewDistance: 26,
+    focal: 0.8,         // lower is wider
+
+    // The bends: [cycles per loop, amplitude] summed for each axis.
+    bendX: [[5, 2.6], [13, 0.5]],
+    bendY: [[7, 1.8], [11, 0.5]],
+    lookAhead: 3.5,
+
+    // Flight: one stride per beat at the detected tempo.
+    restingBpm: 80,     // until a tempo is found
+    idleFlow: 0.02,     // share of full speed kept in silence: barely a drift
+    fullFlow: 0.7,      // audio strength (0..1) that reaches full speed
+    tempoResponseSeconds: 1.2,
+    surge: 0.35,        // extra speed on a beat
+    surgeSeconds: 0.22,
+
+    // Band levels run away from the viewer down the pipe.
+    historySamples: 64,
+    historyRate: 60,    // samples per second
+
+    // Band driven motion is eased so the far end of the pipe never whips around.
+    motionSeconds: 0.45,
+
+    desktop: { steps: 80, folds: 6, pixels: 1.4e6 },
+    mobile: { steps: 52, folds: 5, pixels: 0.4e6 },
+    // Resolution drops a notch when a second averages slower than this.
+    slowFrameSeconds: 1 / 42,
+    minQuality: 0.5,
+
+    // petals: lobes pressed into the bore. cells: lattice pairs around the pipe. lace: fractal density. stride:
+    // distance flown per beat, also the spacing of the arches. twist: corkscrew.
+    variants: [
+        { name: 'Default', colors: ['#ff1f8f', '#ff9a1f', '#12e6c8', '#5a2bff'], petals: 6, cells: 11, lace: 1.12, stride: 4, twist: 0.10 },
+        { name: 'Hyperdrive', colors: ['#00d9ff', '#2447ff', '#ff00c8', '#8a4dff'], petals: 10, cells: 16, lace: 1.2, stride: 8, twist: 0.16 },
+        { name: 'Slow Pulse', colors: ['#7cff00', '#00b3a4', '#6b1fff', '#ffd83d'], petals: 4, cells: 8, lace: 1.06, stride: 2, twist: 0.05 },
+        { name: 'Emerald', colors: ['#00ff88', '#006e6a', '#d7ff5e', '#0aa2ff'], petals: 8, cells: 13, lace: 1.16, stride: 4, twist: -0.13 },
+        { name: 'Crimson', colors: ['#ff1f2a', '#ff7a18', '#7a0bff', '#ff2f86'], petals: 5, cells: 9, lace: 1.09, stride: 5, twist: 0.2 },
+    ],
+};

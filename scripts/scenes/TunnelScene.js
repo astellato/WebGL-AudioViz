@@ -1,101 +1,218 @@
 /*
-    TunnelScene.js - a rush down a tunnel of light rings.
+    TunnelScene.js - a flight down a psychedelic fractal pipe.
 
-    Rings recede toward the camera; forward speed follows the overall level and
-    a beat surges it while flashing the rings white. Quality is a per-platform
-    ring-count tier.
+    The detected tempo sets the speed: one stride of the pipe, arch to arch, per
+    beat. Each frequency band has its own job on the wall (swell, lattice, petals,
+    color, veins, glints), and levels are kept as a short history so they run down
+    the pipe as waves. The pipe itself is drawn in shaders/FractalTunnel.js.
 
     Copyright © 2021 Anthony Stellato
 */
 
 import * as THREE from 'three';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { ThreeVisualizer } from './ThreeVisualizer.js';
+import { AUDIO_LEVELS, TUNNEL } from '../config.js';
+import { tunnelVertex, tunnelFragment, tunnelFinish } from '../shaders/FractalTunnel.js';
 
-const QUALITY = {
-    desktop: { rings: 48, segments: 64 },
-    mobile: { rings: 28, segments: 40 },
-};
+const ease = (dt, seconds) => -Math.expm1(-dt / seconds);
 
-const DEPTH = 60;
+/** Center of the pipe at distance z. The shader builds the same sum from config. */
+function bend(z, target) {
+    const sum = (terms) => terms.reduce(
+        (total, [cycles, amplitude]) => total + amplitude * Math.sin(z * cycles * 2 * Math.PI / TUNNEL.loop), 0);
+    return target.set(sum(TUNNEL.bendX), sum(TUNNEL.bendY), z);
+}
 
-const VARIANTS = [
-    { name: 'Default', params: { ringColor: '#00e5ff', speed: 1.0, pulse: 0.6, beatFlash: 1.2, opacity: 0.6 } },
-    { name: 'Hyperdrive', params: { ringColor: '#ff00d4', speed: 1.8, pulse: 0.5, beatFlash: 2.0, opacity: 0.7 } },
-    { name: 'Slow Pulse', params: { ringColor: '#7cff00', speed: 0.5, pulse: 1.2, beatFlash: 0.7, opacity: 0.55 } },
-    { name: 'Emerald', params: { ringColor: '#00ff88', speed: 1.1, pulse: 0.8, beatFlash: 1.0, opacity: 0.6 } },
-    { name: 'Crimson', params: { ringColor: '#ff2a2a', speed: 1.3, pulse: 0.7, beatFlash: 1.4, opacity: 0.65 } },
-];
+/** Cruising speed in units per second: one stride per beat, easing to a near stop in silence. */
+function flightSpeed(bpm, energy, stride) {
+    const tempo = bpm > 0 ? bpm : TUNNEL.restingBpm;
+    return stride * tempo / 60 * THREE.MathUtils.lerp(TUNNEL.idleFlow, 1, Math.min(1, energy / TUNNEL.fullFlow));
+}
 
 class TunnelScene extends ThreeVisualizer {
 
     constructor(options) {
-        super({ ...options, usePostProcess: false });
-        this.elapsed = 0;
-        this.p = VARIANTS[0].params;
-        this.color = new THREE.Color(this.p.ringColor);
-        this.flashColor = new THREE.Color('#ffffff');
-        this.applyVariant(this.variants[0], 0);
+        super(options);
+        this.quality = 1;
+        this.frameTime = 0;
+        this.frames = 0;
+
+        this.travel = 0;
+        this.speed = 0;
+        this.beat = 0;
+        this.energy = 0;
+        this.roll = 0;
+        this.morph = 0;
+        this.motion = new Float32Array(AUDIO_LEVELS);
+
+        this.historyData = new Uint8Array(TUNNEL.historySamples * 2 * 4);
+        this.historyClock = 0;
+        this.history = new THREE.DataTexture(this.historyData, TUNNEL.historySamples, 2);
+        this.history.minFilter = this.history.magFilter = THREE.LinearFilter;
+        this.history.needsUpdate = true;
+
+        this.uniforms = {
+            uFit: { value: new THREE.Vector2(1, 1) },
+            uView: { value: new THREE.Matrix3() },
+            uEye: { value: new THREE.Vector3() },
+            uTime: { value: 0 },
+            uHistory: { value: this.history },
+            uHistoryShift: { value: 0 },
+            uEnergy: { value: 0 },
+            uTwist: { value: 0 },
+            uMorph: { value: 0 },
+            uHue: { value: 0 },
+            uZoom: { value: 0 },
+            uPetals: { value: 0 },
+            uPetalCount: { value: 6 },
+            uSides: { value: 6 },
+            uLace: { value: 1.1 },
+            uGrid: { value: 1 },
+            uStride: { value: 4 },
+            uColors: { value: [0, 1, 2, 3].map(() => new THREE.Color()) },
+        };
+
+        this._ahead = new THREE.Vector3();
+        this._x = new THREE.Vector3();
+        this._y = new THREE.Vector3();
+        this._z = new THREE.Vector3();
+        this._up = new THREE.Vector3();
+
+        this.applyVariant(this.variants[0]);
+        this.onResize(options.context.width, options.context.height, options.context.pixelRatio);
+    }
+
+    configurePostProcess(handler) {
+        handler.addRenderPass(this.scene, this.camera);
+        handler.addUnrealBloomPass(0.4, 0.6, 1.0);
+        this.finish = new ShaderPass(tunnelFinish);
+        handler.addPass(this.finish);
     }
 
     build() {
-        const quality = this.context.platformMobile ? QUALITY.mobile : QUALITY.desktop;
-        this.ringCount = quality.rings;
-
-        const geometry = new THREE.RingGeometry(1.0, 1.25, quality.segments, 1);
-        const material = new THREE.MeshBasicMaterial({
-            color: 0xffffff,
-            transparent: true,
-            opacity: this.p.opacity,
-            blending: THREE.AdditiveBlending,
-            side: THREE.DoubleSide,
+        const { steps, folds } = this.tier();
+        const pipe = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+            vertexShader: tunnelVertex,
+            fragmentShader: tunnelFragment,
+            uniforms: this.uniforms,
+            defines: { STEPS: steps, FOLDS: folds },
+            depthTest: false,
             depthWrite: false,
-        });
-
-        this.mesh = new THREE.InstancedMesh(geometry, material, this.ringCount);
-        this.mesh.frustumCulled = false;
-        this.scene.add(this.mesh);
-
-        this.ringZ = new Float32Array(this.ringCount);
-        for (let i = 0; i < this.ringCount; i++) {
-            this.ringZ[i] = -(i / this.ringCount) * DEPTH;
-        }
-
-        this._obj = new THREE.Object3D();
-        this.camera.position.set(0, 0, 0);
-        this.camera.lookAt(0, 0, -1);
+        }));
+        pipe.frustumCulled = false; // Drawn straight to the screen, not placed in the world.
+        this.scene.add(pipe);
     }
 
-    applyVariant(variant, index) {
-        this.p = (variant && variant.params) || VARIANTS[0].params;
-        this.color.set(this.p.ringColor);
-        if (this.mesh) this.mesh.material.opacity = this.p.opacity;
+    tier() {
+        return this.context.platformMobile ? TUNNEL.mobile : TUNNEL.desktop;
     }
 
-    onUpdate(audio, beats, deltaTime) {
-        this.elapsed += deltaTime;
-        const relative = audio.getRelativeTotal();
-        const spectrum = audio.getSpectrum();
-        const flash = Math.min(1, beats.strength);
-        const speed = (0.6 + relative * 1.5) * this.p.speed + beats.strength * this.p.beatFlash;
+    onActivate() {
+        this.frameTime = this.frames = 0;
+    }
 
-        for (let i = 0; i < this.ringCount; i++) {
-            this.ringZ[i] += speed * deltaTime * 8;
-            if (this.ringZ[i] > 2) this.ringZ[i] -= DEPTH;
+    applyVariant(variant) {
+        const v = (variant && variant.colors) ? variant : TUNNEL.variants[0];
+        const u = this.uniforms;
+        this.variant = v;
+        v.colors.forEach((color, i) => u.uColors.value[i].set(color));
+        u.uPetalCount.value = v.petals;
+        u.uSides.value = v.cells;
+        u.uLace.value = v.lace;
+        u.uStride.value = v.stride;
+        // Near square cells at the wall, rounded so a whole number of the lattice's
+        // two unit periods fits the loop.
+        u.uGrid.value = 2 * Math.round(v.cells / (Math.PI * TUNNEL.radius) * TUNNEL.loop / 2) / TUNNEL.loop;
+    }
 
-            const depthT = 1 - Math.min(1, -this.ringZ[i] / DEPTH); // 0 far, 1 near
-            const band = spectrum[Math.min(spectrum.length - 1, Math.floor(depthT * 48))];
-            const scale = 1.2 + band * this.p.pulse + flash * 0.3;
-
-            this._obj.position.set(0, 0, this.ringZ[i]);
-            this._obj.rotation.z = this.elapsed * 0.3 + i * 0.1;
-            this._obj.scale.setScalar(scale);
-            this._obj.updateMatrix();
-            this.mesh.setMatrixAt(i, this._obj.matrix);
+    onUpdate(audio, beats, dt) {
+        const u = this.uniforms;
+        for (let i = 0; i < AUDIO_LEVELS; i++) {
+            this.motion[i] += (audio.getAverage(i) - this.motion[i]) * ease(dt, TUNNEL.motionSeconds);
         }
-        this.mesh.instanceMatrix.needsUpdate = true;
+        const energy = this.motion.reduce((sum, level) => sum + level, 0) / AUDIO_LEVELS;
+        this.energy = energy;
+        this.beat *= Math.exp(-dt / TUNNEL.surgeSeconds);
+        // Onsets that only just clear the threshold still deserve to be seen.
+        if (beats.onBeat) this.beat = Math.max(this.beat, 0.5 + 0.5 * beats.strength);
 
-        this.mesh.material.color.copy(this.color).lerp(this.flashColor, flash);
-        this.mesh.material.opacity = this.p.opacity + relative * 0.25 + flash * 0.2;
+        this.fly(audio.getBpm(), dt);
+        this.recordHistory(audio, dt);
+
+        u.uTime.value += dt;
+        u.uEnergy.value = energy;
+        u.uPetals.value = this.motion[2];
+        u.uTwist.value = this.variant.twist * (0.4 + 2.2 * this.motion[3]);
+        // Swing through the slices of the fractal that keep its windows deep and open.
+        this.morph = (this.morph + dt * (0.04 + 0.3 * this.motion[2])) % (2 * Math.PI);
+        u.uMorph.value = 0.85 - 0.45 * Math.cos(this.morph);
+        u.uHue.value = (u.uHue.value + dt * (0.02 + 0.1 * this.motion[4])) % 1;
+        u.uZoom.value = (u.uZoom.value + dt * (0.12 + 0.9 * this.motion[0])) % 6;
+        this.finish.uniforms.uKick.value = this.beat;
+
+        this.tuneQuality(dt);
+    }
+
+    fly(bpm, dt) {
+        const cruise = flightSpeed(bpm, this.energy, this.variant.stride);
+        this.speed += (cruise - this.speed) * ease(dt, TUNNEL.tempoResponseSeconds);
+        this.travel = (this.travel + this.speed * (1 + TUNNEL.surge * this.beat) * dt) % TUNNEL.loop;
+
+        const eye = bend(this.travel, this.uniforms.uEye.value);
+        bend(this.travel + TUNNEL.lookAhead, this._ahead);
+        const z = this._z.subVectors(this._ahead, eye).normalize();
+        // Bank into the turn.
+        this.roll += (-z.x * 1.1 - this.roll) * ease(dt, 0.5);
+        this._up.set(Math.sin(this.roll), Math.cos(this.roll), 0);
+        // Screen right for a viewer looking down +z, so the pipe's bends are not mirrored.
+        const x = this._x.crossVectors(this._up, z).normalize();
+        const y = this._y.crossVectors(z, x);
+        this.uniforms.uView.value.set(x.x, y.x, z.x, x.y, y.y, z.y, x.z, y.z, z.z);
+    }
+
+    /** Push the newest levels in at the viewer's end; older ones sit further down the pipe. */
+    recordHistory(audio, dt) {
+        const data = this.historyData;
+        const row = TUNNEL.historySamples * 4;
+        this.historyClock += dt * TUNNEL.historyRate;
+        while (this.historyClock >= 1) {
+            this.historyClock -= 1;
+            data.copyWithin(4, 0, row - 4);
+            data.copyWithin(row + 4, row, 2 * row - 4);
+            for (let i = 0; i < 4; i++) data[i] = 255 * audio.getAverage(i);
+            data[row] = 255 * audio.getAverage(4);
+            data[row + 1] = 255 * audio.getAverage(5);
+            data[row + 2] = 255 * this.beat;
+            this.history.needsUpdate = true;
+        }
+        this.uniforms.uHistoryShift.value = (0.5 - this.historyClock) / TUNNEL.historySamples;
+    }
+
+    /** The pipe is all fill cost, so a struggling GPU gets fewer pixels. */
+    tuneQuality(dt) {
+        this.frameTime += dt;
+        this.frames++;
+        if (this.frameTime < 1) return;
+        const slow = this.frameTime / this.frames > TUNNEL.slowFrameSeconds;
+        this.frameTime = this.frames = 0;
+        if (slow && this.quality > TUNNEL.minQuality) {
+            this.quality = Math.max(TUNNEL.minQuality, this.quality * 0.8);
+            this.onResize(this.width, this.height, this.pixelRatio);
+        }
+    }
+
+    onResize(width = 1, height = 1, pixelRatio = 1) {
+        Object.assign(this, { width, height, pixelRatio });
+        // Frame by the shorter side, so a portrait phone sees the same pipe.
+        const side = Math.min(width, height);
+        this.uniforms.uFit.value.set(width / side, height / side).divideScalar(TUNNEL.focal);
+        const budget = Math.sqrt(this.tier().pixels / (width * height));
+        this.postProcess.setSize(width, height, Math.min(pixelRatio, budget) * this.quality);
+    }
+
+    onDispose() {
+        this.history.dispose();
     }
 }
 
@@ -103,14 +220,14 @@ const tunnelSceneDefinition = {
     id: 'tunnel',
     name: 'Audio Tunnel',
     randomStartVariant: true,
-    variants: VARIANTS,
+    variants: TUNNEL.variants,
     create: (ctx) => new TunnelScene({
         id: 'tunnel',
         name: 'Audio Tunnel',
-        variants: VARIANTS,
+        variants: TUNNEL.variants,
         renderer: ctx.renderer,
         context: ctx,
     }),
 };
 
-export { TunnelScene, tunnelSceneDefinition };
+export { TunnelScene, tunnelSceneDefinition, bend, flightSpeed };
