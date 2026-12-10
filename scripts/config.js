@@ -99,3 +99,20 @@ export const SWIPE_THRESHOLD_PX = 40;
 
 // Name flash
 export const NAME_FLASH_MS = 1600;
+
+// Particle Dance: static head count and subdivisions along each curved wake.
+export const PARTICLE_LOOM = {
+    idleSpeed: .65,
+    peakSpeed: 3.30,
+    motionResponseSeconds: .38,
+    cameraRadius: 2,
+    desktop: { count: 1800, segments: 6 },
+    mobile: { count: 700, segments: 4 },
+    variants: [
+        { name: 'Default', colors: ['#34e7d4', '#ff7965'], folds: 3, speed: 0.34 },
+        { name: 'Nebula', colors: ['#8d80ff', '#ff70bc'], folds: 2, speed: 0.24 },
+        { name: 'Fireflies', colors: ['#9de880', '#ffc757'], folds: 4, speed: 0.21 },
+        { name: 'Ice', colors: ['#69a4ff', '#acf2fa'], folds: 5, speed: 0.29 },
+        { name: 'Confetti', colors: ['#ff576d', '#ffcd40'], folds: 6, speed: 0.40 },
+    ],
+};
