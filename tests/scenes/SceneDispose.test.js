@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest';
 import { blobSceneDefinition } from '../../scripts/scenes/BlobScene.js';
-import { meshGridSceneDefinition } from '../../scripts/scenes/MeshGridScene.js';
+import { fairyDustSceneDefinition } from '../../scripts/scenes/FairyDustScene.js';
 import { tunnelSceneDefinition } from '../../scripts/scenes/TunnelScene.js';
 import { lightFallSceneDefinition } from '../../scripts/scenes/LightFallScene.js';
 import { particleDanceSceneDefinition } from '../../scripts/scenes/ParticleDanceScene.js';
@@ -45,7 +45,7 @@ function watchDispose(target) {
 
 const definitions = [
   blobSceneDefinition,
-  meshGridSceneDefinition,
+  fairyDustSceneDefinition,
   tunnelSceneDefinition,
   lightFallSceneDefinition,
   particleDanceSceneDefinition,
