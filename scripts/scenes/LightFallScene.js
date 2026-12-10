@@ -5,6 +5,7 @@
     around you and converge far away near the top centre. The trails are dim
     silhouettes; the light comes from photons that travel along the curves and
     flare with the music. The shape only ripples when the audio is intense.
+    The camera surfs the canyon mouth (LightFallSurf.js), eyes on the horizon.
 
     Copyright © 2021 Anthony Stellato
 */
@@ -16,6 +17,7 @@ import {
     createTrailField, canyonPoint, canyonTangent, canyonLateral,
     rippleAmount, advancePhotons,
 } from './LightFallField.js';
+import { createSurf, stepSurf } from './LightFallSurf.js';
 
 const QUALITY = {
     desktop: { trails: 84, photonsPerTrail: 6, segments: 48 },
@@ -37,6 +39,18 @@ const CURVE = {
     yOffset: 4.5,
 };
 
+// The surfing camera's eyes settle on this point: centred on the canyon at the
+// apex's depth, on the same ray the resting camera used to look along. While
+// carving they lead into the direction of travel and drift back here.
+const EYE_TARGET = { x: 0, y: 4.8, z: -30 };
+
+// The camera carves along a circle concentric with the trails' ring (centred
+// CURVE.yOffset above it), so it climbs the walls toward each edge. It sits
+// this far into the canyon, past the trails' near ends (z = -2.5), so no trail
+// ever ends on screen anywhere along the carve.
+const SURF_ARC_RADIUS = CURVE.yOffset;
+const CAMERA_DEPTH = -3;
+
 const TRAIL_WIDTH = 0.012;
 const TRAIL_GAIN_BASE = 0.85;
 
@@ -44,6 +58,8 @@ const PHOTON_WIDTH = 0.06;
 const PHOTON_LENGTH = 0.95;
 const PHOTON_SPEED = 0.32;
 const BEAT_SPREAD = 0.13;
+// photons closer to the camera than [0] are hidden, fully lit beyond [1]
+const PHOTON_NEAR_FADE = [1.0, 3.5];
 
 // The trails only bend when level + beat strength gets past this — deliberately
 // hard to reach so quiet music never ripples.
@@ -199,9 +215,16 @@ class LightFallScene extends ThreeVisualizer {
         this._scale = new THREE.Vector3();
         this._color = new THREE.Color();
 
-        // camera sits at the mouth of the canyon, looking in and slightly up
-        this.camera.position.set(0, 0, 0);
-        this.camera.lookAt(0, 1.6, -10);
+        // camera surfs the mouth of the canyon, always looking at the horizon
+        this.surf = createSurf({ radius: SURF_ARC_RADIUS });
+        this._placeCamera();
+    }
+
+    _placeCamera() {
+        const surf = this.surf;
+        this.camera.position.set(surf.x, surf.y, CAMERA_DEPTH);
+        this.camera.lookAt(EYE_TARGET.x + surf.lookX, EYE_TARGET.y + surf.lookY, EYE_TARGET.z);
+        this.camera.rotateZ(surf.roll);
     }
 
     _buildTrails(quality) {
@@ -389,6 +412,9 @@ class LightFallScene extends ThreeVisualizer {
         this.uniforms.uRippleTime.value = this.rippleTime;
         this.uniforms.uTrailGain.value = TRAIL_GAIN_BASE * this.p.trailGain * (0.85 + relative * 0.3);
 
+        stepSurf(this.surf, { energy: relative, onBeat: !!beats.onBeat, strength: flash }, deltaTime);
+        this._placeCamera();
+
         this._updatePhotons(relative, flash, beatLocation, spectrum, deltaTime, rippleAmp);
 
         if (this.postProcess && this.postProcess.unrealBloomPass) {
@@ -444,10 +470,10 @@ class LightFallScene extends ThreeVisualizer {
                 canyonTangent(field, track, s, tan);
             }
 
-            // orient: local Y along the trail, local Z facing the camera at origin
+            // orient: local Y along the trail, local Z facing the (moving) camera
             this._pos.set(p.x, p.y, p.z);
             this._yAxis.set(tan.x, tan.y, tan.z);
-            this._view.set(-p.x, -p.y, -p.z);
+            this._view.subVectors(this.camera.position, this._pos);
             const align = this._view.dot(this._yAxis);
             this._zAxis.copy(this._view).addScaledVector(this._yAxis, -align);
             if (this._zAxis.lengthSq() < 1e-6) this._zAxis.set(0, 0, 1);
@@ -463,6 +489,10 @@ class LightFallScene extends ThreeVisualizer {
                 brightness += flash * 1.6 * Math.exp(-0.5 * d * d);
             }
             brightness = clamp(brightness, 0, 3);
+
+            // fade photons that pass right by the surfing camera, or bloom whites out the wall
+            const near = clamp((this._view.length() - PHOTON_NEAR_FADE[0]) / (PHOTON_NEAR_FADE[1] - PHOTON_NEAR_FADE[0]), 0, 1);
+            brightness *= near * near * (3 - 2 * near);
 
             const stretch = 0.7 + relative * 0.8 + flash * 0.6 + brightness * 0.15;
             this._scale.set(PHOTON_WIDTH, PHOTON_LENGTH * stretch, 1);
