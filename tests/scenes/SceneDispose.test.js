@@ -4,6 +4,7 @@ import { meshGridSceneDefinition } from '../../scripts/scenes/MeshGridScene.js';
 import { tunnelSceneDefinition } from '../../scripts/scenes/TunnelScene.js';
 import { lightFallSceneDefinition } from '../../scripts/scenes/LightFallScene.js';
 import { particleDanceSceneDefinition } from '../../scripts/scenes/ParticleDanceScene.js';
+import { witnessVaultDefinition } from '../../scripts/scenes/WitnessVaultScene.js';
 
 // The stock AfterimagePass sizes itself from the window when it is built.
 globalThis.window ??= { innerWidth: 1280, innerHeight: 720 };
@@ -48,6 +49,7 @@ const definitions = [
   tunnelSceneDefinition,
   lightFallSceneDefinition,
   particleDanceSceneDefinition,
+  witnessVaultDefinition,
 ];
 
 it.each(definitions.map((d) => [d.name, d]))('%s gives back its GPU resources when disposed', (name, definition) => {
