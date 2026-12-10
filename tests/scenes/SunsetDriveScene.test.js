@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest';
 import {
-    sunsetDriveDefinition, spectrumEdges, columnLevels, terrainGeometry,
+    sunsetDriveDefinition, spectrumEdges, columnLevels, terrainGeometry, roadCenter,
 } from '../../scripts/scenes/SunsetDriveScene.js';
 import { SUNSET_DRIVE } from '../../scripts/config.js';
 
@@ -69,6 +69,32 @@ it('keeps the ground half width an even number of cells on every tier', () => {
     }
     expect(SUNSET_DRIVE.nearZ % 2).toBe(0);
     expect(SUNSET_DRIVE.wrap % SUNSET_DRIVE.historyRows).toBe(0);
+});
+
+it('wanders the valley floor within its amplitude and repeats with the ground', () => {
+    const { amplitude, periods } = SUNSET_DRIVE.slalom;
+    let peak = 0;
+    for (let row = 0; row < SUNSET_DRIVE.wrap; row++) peak = Math.max(peak, Math.abs(roadCenter(row)));
+    expect(peak).toBeGreaterThan(amplitude * 0.6);
+    expect(peak).toBeLessThanOrEqual(amplitude + 1e-9);
+    // The road repeats where the ground does, so it never tears at the wrap.
+    for (const row of [0, 37, 128, 511]) expect(roadCenter(row + SUNSET_DRIVE.wrap)).toBeCloseTo(roadCenter(row), 9);
+    for (const period of periods) expect(SUNSET_DRIVE.wrap % period).toBe(0);
+});
+
+it('steers the camera down the middle of the wandering floor', () => {
+    const scene = makeScene();
+    const xs = [];
+    // A minute at the speed of silence covers more than one length of the road.
+    for (let i = 0; i < 60 * 60; i++) {
+        scene.update(audioOf(0), {}, 1 / 60);
+        xs.push(scene.camera.position.x);
+        expect(scene.camera.position.x).toBeCloseTo(roadCenter(scene.scroll / scene.cell), 6);
+    }
+    // It weaves far enough to slalom, and the floor around it is always the flat.
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(SUNSET_DRIVE.valley);
+    expect(Math.max(...xs.map(Math.abs))).toBeLessThan(SUNSET_DRIVE.halfWidth);
+    scene.dispose();
 });
 
 it('drives on in silence, faster with bass, and writes the music in at the horizon', () => {
@@ -140,6 +166,18 @@ it('drifts the clouds faster with the mids', () => {
     run(busy, 1, audioOf(1));
     expect(quiet.uniforms.uDrift.value).toBeGreaterThan(0);
     expect(busy.uniforms.uDrift.value).toBeGreaterThan(quiet.uniforms.uDrift.value * 1.5);
+    quiet.dispose();
+    busy.dispose();
+});
+
+it('turns the sun rays faster with the mids', () => {
+    const quiet = makeScene();
+    const busy = makeScene();
+    run(quiet, 1, audioOf(0));
+    run(busy, 1, audioOf(1));
+    expect(quiet.uniforms.uRays.value).toBeGreaterThan(0);
+    expect(quiet.uniforms.uRays.value).toBeLessThan(1);
+    expect(busy.uniforms.uRays.value).toBeGreaterThan(quiet.uniforms.uRays.value * 1.5);
     quiet.dispose();
     busy.dispose();
 });
