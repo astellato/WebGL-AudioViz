@@ -14,6 +14,7 @@ import { tunnelSceneDefinition } from './TunnelScene.js';
 import { lightFallSceneDefinition } from './LightFallScene.js';
 import { particleDanceSceneDefinition } from './ParticleDanceScene.js';
 import { butterchurnSceneDefinition } from './ButterchurnScene.js';
+import { witnessVaultDefinition } from './WitnessVaultScene.js';
 
 const SCENE_DEFINITIONS = [
     blobSceneDefinition,
@@ -22,6 +23,7 @@ const SCENE_DEFINITIONS = [
     lightFallSceneDefinition,
     particleDanceSceneDefinition,
     butterchurnSceneDefinition,
+    witnessVaultDefinition,
 ];
 
 export { SCENE_DEFINITIONS };

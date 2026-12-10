@@ -97,6 +97,36 @@ export const DRIFT_SCOPES = ['visualizers', 'variants', 'both'];
 // Mobile swipe
 export const SWIPE_THRESHOLD_PX = 40;
 
+// Witness Vault: a ray marched lattice of four-faced pillars.
+export const WITNESS_VAULT = {
+    cell: [7, 5.1, 7],          // pillar spacing and storey height
+    fieldOfView: 64,            // degrees, vertical
+    idleSpeed: 1.5,
+    bassSpeed: 2.6,
+    beatSpeed: 1.4,
+    turnSpeed: 3.2,             // added while on the way to a turn, so it lands soon after the change
+    climbChance: 0.3,           // share of the turns that go up or down a storey
+    change: { bands: AUDIO_LEVELS, fastSeconds: 0.9, slowSeconds: 7, threshold: 0.16, cooldownSeconds: 5 },
+    // Ray marching costs per pixel: cap how many are drawn, then scale up.
+    quality: {
+        desktop: { pixels: 1800000, steps: 110, range: 62 },
+        mobile: { pixels: 420000, steps: 64, range: 45 },
+        minScale: 0.45,
+        slowFrameSeconds: 1/42,
+    },
+    // ramp: the stone from near to far. fog: what the distance dissolves into.
+    variants: [
+        {
+            name: 'Carnelian', ramp: ['#c4161c', '#f0641e', '#f7b52c', '#86c95a', '#b9b4f2'],
+            jewel: '#2438c8', fog: '#f4efff', light: '#fff0c8',
+        },
+        {
+            name: 'Lapis', ramp: ['#1f3fc0', '#2f86d8', '#35c9bd', '#c8dc6a', '#ffb98e'],
+            jewel: '#b01e5c', fog: '#fff0dc', light: '#dff4ff',
+        },
+    ],
+};
+
 // Name flash
 export const NAME_FLASH_MS = 1600;
 
