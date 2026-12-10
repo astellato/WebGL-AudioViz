@@ -242,3 +242,89 @@ export const FAIRY_DUST = {
         { name: 'Butterfly', figure: 4, unrest: 0.08, threads: [76, 9], exposure: 1.9, colors: ['#ff8a1f', '#ff2f7d', '#5a3bff', '#7fe9ff'] },
     ],
 };
+
+// Sunset Drive: a low-poly valley rolling toward a setting sun. Distances are in
+// world units; the camera rides about 1.6 units above the valley floor.
+export const SUNSET_DRIVE = {
+    // The ground is a lattice that scrolls toward the camera one row at a time.
+    // `wrap` rows after which the ground repeats, to keep floats precise; the
+    // history and the noise periods divide it.
+    wrap: 2048,
+    historyRows: 512,
+    spectrumColumns: 64,
+    spectrumBins: [2, 420],     // FFT bins spread across the columns, log spaced
+    spectrumRise: 18,           // per second: how fast a column climbs to a new level
+    spectrumFall: 4,            // and how fast it sinks back
+
+    halfWidth: 90,              // the ground runs from -halfWidth to +halfWidth
+    nearZ: 4,                   // how far behind the camera the ground starts, in rows (even)
+    valley: 3.2,                // half width of the flat floor
+    rise: 4.5,                  // distance over which the slopes climb out of it
+    peak: 7.5,                  // tallest of the ordinary mountains
+    spectrumHeight: 5,          // how high the music can raise a ridge
+    spectrumSpan: 34,           // distance from the valley edge that the spectrum covers
+
+    cameraHeight: 1.6,
+    cameraFov: 62,              // vertical, widened on a tall screen
+    idleSpeed: 3,               // ground speed in silence
+    bassSpeed: 9,
+    beatSpeed: 6,
+    speedSeconds: 0.5,
+    bandSeconds: 0.15,
+    pulseSeconds: 0.35,
+
+    // Beat shockwaves start at the horizon and run in toward the camera.
+    waveSpeed: 55,
+    waveSeconds: 2.4,
+    waveLift: 0.9,
+
+    // Shooting stars on the bigger beats.
+    meteorStrength: 0.75,
+    meteorCooldown: 3.5,
+    meteorSeconds: 0.9,
+
+    // The sun, in radians above the horizon and across.
+    sunElevation: 0.11,
+    sunRadius: 0.17,
+
+    // Clouds, back to front: elevation, thickness, scale and drift speed. They
+    // travel left to right, the nearer ones faster.
+    clouds: [
+        [0.15, 0.045, 7.0, 0.035],
+        [0.085, 0.05, 5.0, 0.06],
+        [0.03, 0.055, 3.4, 0.1],
+    ],
+    cloudDriftMid: 1.2,         // extra drift with the mids
+
+    // cell: the lattice spacing (halfWidth / cell must come out even). rows: how
+    // far the ground reaches, which must stay under historyRows.
+    desktop: { cell: 0.5, rows: 300, pixels: 2.4e6 },
+    mobile: { cell: 0.9, rows: 160, pixels: 0.9e6 },
+    fog: [0.3, 0.95],           // where the haze starts and closes, as shares of the reach
+    slowFrameSeconds: 1 / 42,
+    minScale: 0.5,
+
+    // sky: top, middle, horizon. sun: top, bottom. glow: the haze on the horizon.
+    variants: [
+        {
+            name: 'Outrun', sky: ['#2a0a5e', '#8a1c8c', '#ff2a4a'], sun: ['#ffd85a', '#ff4f7a'],
+            glow: '#ff3050', line: '#ff3fd8', hot: '#7ff6ff', fill: ['#1b0830', '#5a1446'],
+            cloud: ['#3a0f48', '#ffb36b'],
+        },
+        {
+            name: 'Vaporwave', sky: ['#1a1446', '#5b4bc4', '#ff8ac2'], sun: ['#ffe27a', '#ff5fa8'],
+            glow: '#ff9ad0', line: '#3ff2ff', hot: '#ffe36b', fill: ['#120c34', '#2d2a78'],
+            cloud: ['#45307e', '#ffd7f0'],
+        },
+        {
+            name: 'Ember', sky: ['#0b0406', '#4a0b12', '#ff5a1a'], sun: ['#ffcf6a', '#ff5a14'],
+            glow: '#ff4a10', line: '#ff8a1f', hot: '#ffe8a0', fill: ['#120405', '#3a0c0a'],
+            cloud: ['#2a0a0c', '#ffc070'],
+        },
+        {
+            name: 'Glacier', sky: ['#020a24', '#0f3a78', '#3fd2ff'], sun: ['#c4f0ff', '#5fb4ff'],
+            glow: '#4fe0ff', line: '#5fa8ff', hot: '#d6fbff', fill: ['#030a1e', '#0c2a52'],
+            cloud: ['#0c1f46', '#c8f2ff'],
+        },
+    ],
+};
