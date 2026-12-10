@@ -58,7 +58,7 @@ scripts/
   scenes/
     index.js          SCENE_DEFINITIONS — the lineup, in order
     ThreeVisualizer.js  base class for the three.js scenes
-    BlobScene.js, MeshGridScene.js, TunnelScene.js,
+    BlobScene.js, FairyDustScene.js, TunnelScene.js,
     LightFallScene.js, ParticleDanceScene.js   three.js scenes
     ButterchurnScene.js / ButterchurnSupport.js  Milkdrop via Butterchurn
   shaders/            GLSL for the three.js scenes
