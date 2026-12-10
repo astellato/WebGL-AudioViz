@@ -1,13 +1,15 @@
 /*
     SunsetDriveScene.js - a drive down a low-poly valley into a setting sun.
 
-    The ground is a dense lattice of triangles rolling toward the camera. The
-    live spectrum is written into the mountains at the horizon and rolls in
-    with them, bass speeds the drive up and swells the peaks, and each beat
-    sends a shockwave in from the horizon. Overhead, clouds drift left to right
-    across a whole sun whose corona breathes with the bass; the treble sets the
-    stars twinkling and the biggest hits throw a shooting star. The shaders
-    live in shaders/SunsetDrive.js.
+    The ground is a dense lattice of triangles rolling toward the camera, and the
+    floor of the valley wanders left and right with it, so the camera can steer
+    along that path and slalom between the slopes. The live spectrum is written
+    into the mountains at the horizon and rolls in with them, bass speeds the
+    drive up and swells the peaks, and each beat sends a shockwave in from the
+    horizon. Overhead, blocky clouds drift left to right across a whole sun whose
+    corona breathes with the bass and whose thin rays turn with the mids; the
+    treble sets the stars twinkling and the biggest hits throw a shooting star.
+    The shaders live in shaders/SunsetDrive.js.
 
     Copyright © 2021 Anthony Stellato
 */
@@ -16,18 +18,31 @@ import * as THREE from 'three';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { ThreeVisualizer } from './ThreeVisualizer.js';
 import { SUNSET_DRIVE as drive } from '../config.js';
+import { clamp } from '../Utils.js';
 import {
     terrainVertex, terrainFragment, skyVertex, skyFragment, driveFinish,
 } from '../shaders/SunsetDrive.js';
 
 const ease = (dt, seconds) => -Math.expm1(-dt / seconds);
 
+const TAU = 2 * Math.PI;
+
+/**
+ * Where the middle of the valley floor sits at a ground row. The terrain shader
+ * draws the same curve; steering by it is what keeps the drive on the flat.
+ */
+function roadCenter(row) {
+    const { amplitude, weights, periods, phase } = drive.slalom;
+    return amplitude * (weights[0] * Math.sin(TAU * row / periods[0])
+        + weights[1] * Math.sin(TAU * row / periods[1] + phase));
+}
+
 // Uniform name for each colour of a variant.
 const COLORS = {
     uSkyTop: (v) => v.sky[0], uSkyMid: (v) => v.sky[1], uHorizon: (v) => v.sky[2],
     uSunTop: (v) => v.sun[0], uSunBottom: (v) => v.sun[1], uGlow: (v) => v.glow,
     uLine: (v) => v.line, uHot: (v) => v.hot, uFillLow: (v) => v.fill[0], uFillHigh: (v) => v.fill[1],
-    uCloudShade: (v) => v.cloud[0], uCloudLit: (v) => v.cloud[1],
+    uCloudShade: (v) => v.cloud,
 };
 
 /** Log spaced FFT bin edges for each spectrum column; every column gets at least one bin. */
@@ -120,6 +135,7 @@ class SunsetDriveScene extends ThreeVisualizer {
             uFogNear: { value: drive.fog[0] * this.reach }, uFogFar: { value: drive.fog[1] * this.reach },
             uView: { value: new THREE.Matrix3() }, uLens: { value: new THREE.Vector2(1, 1) },
             uDrift: { value: 0 },
+            uRays: { value: 0 },
             uClouds: { value: drive.clouds.map((layer) => new THREE.Vector4(...layer)) },
             uMeteor: { value: new THREE.Vector4(0, 0, 0, -1) },
             uSunElevation: { value: drive.sunElevation }, uSunRadius: { value: drive.sunRadius },
@@ -268,6 +284,9 @@ class SunsetDriveScene extends ThreeVisualizer {
         u.uHigh.value = this.high;
         u.uPulse.value = this.pulse;
         u.uDrift.value += dt * (1 + drive.cloudDriftMid * this.mid);
+        // The sun's rays turn faster with the mids; one whole turn of the spokes is
+        // an integer offset, so wrapping at 1 never jumps.
+        u.uRays.value = (u.uRays.value + dt * (drive.rays.spin + drive.rays.spinMid * this.mid)) % 1;
         const blend = ease(dt, 0.8);
         for (const name of Object.keys(COLORS)) u[name].value.lerp(this.target[name], blend);
 
@@ -280,11 +299,17 @@ class SunsetDriveScene extends ThreeVisualizer {
 
     moveCamera() {
         const t = this.clock;
-        const sway = Math.sin(t * 0.11);
+        const { slalom } = drive;
+        // The floor wanders with the ground, so riding its middle keeps the drive
+        // off the slopes that grow on either side of it.
+        const row = this.scroll / this.cell;
+        const x = roadCenter(row);
+        const ahead = roadCenter(row + slalom.lookAhead / this.cell);
         const { camera } = this;
-        camera.position.set(1.2 * sway, drive.cameraHeight + 0.3 * this.bass + 0.08 * Math.sin(t * 0.37), 0);
-        camera.lookAt(0.5 * sway, drive.cameraHeight * 0.8, -40);
-        camera.rotateZ(-0.035 * sway);
+        camera.position.set(x, drive.cameraHeight + 0.3 * this.bass + 0.08 * Math.sin(t * 0.37), 0);
+        camera.lookAt(ahead, drive.cameraHeight * 0.8, -slalom.lookAhead);
+        // Lean into the bend, like a car.
+        camera.rotateZ(-clamp((ahead - x) * slalom.bank, -slalom.maxBank, slalom.maxBank));
         camera.updateMatrixWorld();
         this.uniforms.uEye.value.copy(camera.position);
         this.uniforms.uView.value.setFromMatrix4(camera.matrixWorld);
@@ -328,4 +353,4 @@ const sunsetDriveDefinition = {
     create: (context) => new SunsetDriveScene(context),
 };
 
-export { sunsetDriveDefinition, SunsetDriveScene, spectrumEdges, columnLevels, terrainGeometry };
+export { sunsetDriveDefinition, SunsetDriveScene, spectrumEdges, columnLevels, terrainGeometry, roadCenter };

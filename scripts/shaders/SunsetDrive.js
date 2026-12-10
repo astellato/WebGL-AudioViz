@@ -4,9 +4,11 @@
     The terrain is a dense lattice of triangles whose vertices are lifted by
     noise, by the spectrum history and by beat shockwaves; the fragment shader
     draws the triangle edges itself, so the mesh needs no wireframe pass. The
-    sky is one full screen quad: gradient, stars, a shooting star, a whole sun
-    with its corona and heat shimmer, and the cloud layers drifting across it.
-    The finish pass adds the scanlines and the beat's colour split.
+    valley floor wanders with the ground, which is the path the camera steers
+    down. The sky is one full screen quad: gradient, stars, a shooting star, a
+    whole sun with its corona, its turning rays and heat shimmer, and the small
+    cloud banks sliding across it in solid blocks. The finish pass adds the
+    scanlines and the beat's colour split.
 
     Copyright © 2021 Anthony Stellato
 */
@@ -38,7 +40,7 @@ const colorUniforms = /* glsl */`
     uniform vec3 uSkyTop, uSkyMid, uHorizon, uGlow;
     uniform vec3 uSunTop, uSunBottom;
     uniform vec3 uLine, uHot, uFillLow, uFillHigh;
-    uniform vec3 uCloudShade, uCloudLit;
+    uniform vec3 uCloudShade;
     uniform float uSunElevation, uSunRadius;
     uniform float uTime, uBass, uMid, uHigh, uPulse;
 `;
@@ -54,6 +56,13 @@ const terrainVertex = /* glsl */`
     #define SPECTRUM_HEIGHT ${float(drive.spectrumHeight)}
     #define SPECTRUM_SPAN ${float(drive.spectrumSpan)}
     #define WAVE_LIFT ${float(drive.waveLift)}
+    #define TAU 6.2831853
+    #define ROAD_AMPLITUDE ${float(drive.slalom.amplitude)}
+    #define ROAD_WEIGHT_A ${float(drive.slalom.weights[0])}
+    #define ROAD_WEIGHT_B ${float(drive.slalom.weights[1])}
+    #define ROAD_PERIOD_A ${float(drive.slalom.periods[0])}
+    #define ROAD_PERIOD_B ${float(drive.slalom.periods[1])}
+    #define ROAD_PHASE ${float(drive.slalom.phase)}
 
     uniform sampler2D uHistory;
     uniform float uScroll, uShift, uCell, uSwell;
@@ -65,6 +74,13 @@ const terrainVertex = /* glsl */`
 
     ${noise}
 
+    // Where the middle of the valley floor sits at a ground row. roadCenter() in
+    // SunsetDriveScene.js walks the same curve, which is what the camera steers by.
+    float roadCenter(float row) {
+        return ROAD_AMPLITUDE * (ROAD_WEIGHT_A * sin(TAU * row / ROAD_PERIOD_A)
+            + ROAD_WEIGHT_B * sin(TAU * row / ROAD_PERIOD_B + ROAD_PHASE));
+    }
+
     void main() {
         // The mesh only ever moves by a fraction of two rows, so every vertex sits on
         // a lattice point of the ground and the facets never swim.
@@ -73,7 +89,7 @@ const terrainVertex = /* glsl */`
         float row = floor(-ground / uCell + 0.5);
         vec2 lattice = vec2(floor(position.x / uCell + 0.5), mod(row, WRAP));
 
-        float side = abs(position.x);
+        float side = abs(position.x - roadCenter(row));
         float slope = smoothstep(VALLEY, VALLEY + RISE, side);
         float grow = 0.45 + 0.55 * smoothstep(VALLEY, HALF_WIDTH * 0.5, side);
         float jag = hash(lattice + 0.5);
@@ -175,10 +191,18 @@ const skyVertex = /* glsl */`
 
 const skyFragment = /* glsl */`
     #define CLOUDS ${drive.clouds.length}
+    #define CLOUD_BLOCK ${float(drive.cloudBlock)}
+    #define SUN_GAP ${float(drive.sunGap)}
+    #define SUN_CROSS ${float(drive.sunCross)}
+    #define TAU 6.2831853
+    #define RAY_SPOKES ${float(drive.rays.spokes)}
+    #define RAY_WIDTH ${float(drive.rays.width)}
+    #define RAY_REACH ${float(drive.rays.reach)}
+    #define RAY_LIFT ${float(drive.rays.lift)}
 
     uniform mat3 uView;
     uniform vec2 uLens;
-    uniform float uDrift;
+    uniform float uDrift, uRays;
     uniform vec4 uClouds[CLOUDS];
     uniform vec4 uMeteor;   // start across, start up, heading, progress (negative: none)
     ${colorUniforms}
@@ -186,17 +210,6 @@ const skyFragment = /* glsl */`
     varying vec2 vUv;
 
     ${noise}
-
-    float fbm(vec2 p) {
-        float sum = 0.0;
-        float amp = 0.5;
-        for (int i = 0; i < 4; i++) {
-            sum += amp * vnoise(p, 1e5);
-            p = p * 2.03 + vec2(17.1, 3.7);
-            amp *= 0.5;
-        }
-        return sum;
-    }
 
     void main() {
         vec2 p = vUv * 2.0 - 1.0;
@@ -247,21 +260,43 @@ const skyFragment = /* glsl */`
         col = mix(col, face, disc);
         col += uSunTop * exp(-pow(outside / (0.004 + 0.01 * uPulse), 2.0)) * (0.25 + 0.9 * uPulse);
 
-        // Cloud banks drifting left to right across the sun, back to front, lit from behind.
-        float near = exp(-r * 5.0);
+        // Thin rays out of the sun, like the spokes of the rising sun flag. They
+        // turn with the mids: they start past the disc and fade into the sky.
+        vec2 ray = vec2(across, up - uSunElevation);
+        float radius = length(ray);
+        float wedge = fract(atan(ray.x, ray.y) / TAU * RAY_SPOKES + uRays);
+        float spoke = (1.0 - smoothstep(0.0, RAY_WIDTH, min(wedge, 1.0 - wedge)))
+            * smoothstep(uSunRadius, uSunRadius * 1.06, radius)
+            * exp(-max(radius - uSunRadius, 0.0) / RAY_REACH);
+        col += mix(uSunBottom, vec3(1.0), 0.4) * spoke * RAY_LIFT * (0.6 + 0.25 * uMid) * (0.85 + 0.3 * uPulse);
+
+        // Cloud banks: solid slabs of blocks, hard edged and flat shaded, drifting
+        // left to right, back to front. The layer still decides where a bank sits
+        // and how fast it goes; only its shape is squared off.
         for (int i = 0; i < CLOUDS; i++) {
             vec4 layer = uClouds[i];
-            float band = exp(-pow((up - layer.x) / layer.y, 2.0));
-            if (band < 0.01) continue;
-            vec2 q = vec2(across * layer.z - uDrift * layer.w * layer.z, (up - layer.x) * layer.z * 4.0);
-            float n = fbm(q + float(i) * 17.3);
-            float shape = n * (0.35 + 0.9 * band);
-            float body = smoothstep(0.34, 0.55, shape);
-            float core = smoothstep(0.45, 0.75, shape);
             float depth = float(i) / float(CLOUDS - 1);
-            vec3 shade = mix(mix(uCloudShade, uHorizon, 0.45 * (1.0 - depth)), uSkyMid, 0.15);
-            vec3 cloud = mix(shade, uCloudLit, clamp((body - core) * near * 2.2 + 0.12 * near, 0.0, 1.0));
-            col = mix(col, cloud, body * (0.8 + 0.2 * depth));
+            // q is in blocks: across the bank, and in half thicknesses of it, so
+            // every layer stacks the same small, wide blocks.
+            vec2 q = vec2(across * layer.z - uDrift * layer.w * layer.z, (up - layer.x) / layer.y * 2.0);
+            vec2 block = floor(q / vec2(CLOUD_BLOCK, 1.0));
+            float row = block.y + 0.5;
+            // Clusters of three columns stand a common height, with a little ragged
+            // between neighbours, so banks read as lumps instead of a row of teeth.
+            float cluster = floor(block.x / 3.0);
+            float top = 0.5 + 0.95 * hash(vec2(cluster, 3.7 + float(i) * 9.1))
+                + 0.4 * hash(vec2(block.x, 5.3 + float(i) * 2.7));
+            float bottom = -0.1 - 0.6 * hash(vec2(block.x, 8.3 + float(i) * 5.7));
+            float solid = step(bottom, row) * step(row, top);
+            // Clusters break off the ends of the banks. The sun's face stays clear
+            // of most of them, with a hard edge, and the few the hash lets through
+            // drift across it.
+            solid *= step(0.22, hash(vec2(cluster, 12.7 + float(i) * 4.1)));
+            solid *= 1.0 - step(radius, uSunRadius * SUN_GAP)
+                * step(SUN_CROSS, hash(vec2(cluster, 4.9 + float(i) * 11.3)));
+            // Dark, flat and solid: the banks are silhouettes against the sky.
+            vec3 shade = mix(uCloudShade, uSkyTop, 0.35 * (1.0 - depth));
+            col = mix(col, shade, solid);
         }
 
         gl_FragColor = vec4(col, 1.0);
