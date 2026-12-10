@@ -12,6 +12,7 @@
 */
 
 import { isButterchurnSupported } from './ButterchurnSupport.js';
+import { loadPresetReleasingPrograms } from './ButterchurnPrograms.js';
 import butterchurnPresets from 'butterchurn-presets';
 
 const BLEND_SECONDS = 2.0;
@@ -52,6 +53,9 @@ class ButterchurnScene {
         this.unsupported = false;
         this._supported = undefined;
         this.presetName = VARIANTS.length ? VARIANTS[0].name : null;
+        // what the engine is running now; a reload of the same preset would
+        // only restart its blend and allocate a new equation runner
+        this._loadedPreset = null;
         this.pixelRatio = context.pixelRatio || 1;
         this._loading = null;
     }
@@ -96,6 +100,7 @@ class ButterchurnScene {
         if (this.canvas && this.canvas.parentNode) this.canvas.parentNode.removeChild(this.canvas);
         this.canvas = null;
         this.visualizer = null;
+        this._loadedPreset = null;
     }
 
     // ---- internals ----
@@ -173,8 +178,11 @@ class ButterchurnScene {
 
     _loadPreset() {
         if (!this.visualizer || !this.presetName) return;
+        if (this.presetName === this._loadedPreset) return;
         const preset = PRESETS[this.presetName];
-        if (preset) this.visualizer.loadPreset(preset, BLEND_SECONDS);
+        if (!preset) return;
+        loadPresetReleasingPrograms(this.visualizer, preset, BLEND_SECONDS);
+        this._loadedPreset = this.presetName;
     }
 
     _showNote() {
