@@ -194,3 +194,51 @@ export const TUNNEL = {
         { name: 'Crimson', colors: ['#ff1f2a', '#ff7a18', '#7a0bff', '#ff2f86'], petals: 5, cells: 9, lace: 1.09, stride: 5, twist: 0.2 },
     ],
 };
+
+// Fairy Dust: a gossamer mesh woven from grains, and the fairies that light it.
+// Distances are in world units; a figure is about 2.5 units in radius.
+export const FAIRY_DUST = {
+    // The dust clock. It runs with the music, and everything that flies or falls is
+    // timed by it, so quiet passages play in slow motion. Flight paths repeat after
+    // `loop`, which `life` must divide.
+    loop: 240,
+    life: 6,            // how long a grain shed by a fairy lasts
+    idleRate: 0.22,
+    fullRate: 1.15,
+    fullEnergy: 0.6,    // audio strength (0..1) that reaches full rate
+    beatRate: 0.5,      // extra rate on a beat
+    rateSeconds: 0.8,
+    beatSeconds: 0.35,
+    // Light answers the music at once, but whatever moves is eased into it.
+    swellSeconds: 0.14, // a beat, as motion
+    heardSeconds: 0.12, // the levels that run out through the mesh
+    motionSeconds: 0.5, // the slow folding
+    morphSeconds: 2.6,
+
+    // Recent levels, newest first, per unit of the dust clock. Must outlast `life`.
+    historySamples: 192,
+    historyRate: 30,
+
+    cameraDistance: 6.4,
+    cameraFov: 45,
+
+    // One fairy per entry: whole cycles per loop on x, y and z, then a phase.
+    fairies: [[19, 29, 23, 0], [-23, 31, 17, 2.1], [17, -27, 29, 4.4]],
+    reach: [3.1, 1.6, 2.0],
+
+    desktop: { grains: 420000, trail: 9000, pixels: 2.4e6 },
+    mobile: { grains: 80000, trail: 2600, pixels: 0.9e6 },
+    // A GPU that cannot hold this frame time draws fewer grains.
+    slowFrameSeconds: 1 / 42,
+    minQuality: 0.3,
+
+    // figure: index into figure() in shaders/FairyDust.js. unrest: how far turbulence folds the mesh.
+    // threads: lines of the weave each way. exposure: evens out how densely the figures pile up.
+    variants: [
+        { name: 'Default', figure: 0, unrest: 1.0, threads: [190, 72], exposure: 2.8, colors: ['#2a6bff', '#12e0d0', '#ff3fa4', '#ffc46b'] },
+        { name: 'Lotus', figure: 1, unrest: 0.05, threads: [168, 5000], exposure: 2.4, colors: ['#ff1f6b', '#8a2bff', '#ff8a5c', '#ffd9f0'] },
+        { name: 'Stardust', figure: 2, unrest: 0.06, threads: [60, 120], exposure: 1.5, colors: ['#3d4bff', '#b04dff', '#ff6fb0', '#ffe3a8'] },
+        { name: 'Fairy Ring', figure: 3, unrest: 0.24, threads: [320, 16], exposure: 1.2, colors: ['#00e07a', '#0aa5c8', '#c6ff4a', '#fff0b0'] },
+        { name: 'Butterfly', figure: 4, unrest: 0.08, threads: [76, 9], exposure: 1.9, colors: ['#ff8a1f', '#ff2f7d', '#5a3bff', '#7fe9ff'] },
+    ],
+};
