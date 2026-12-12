@@ -12,23 +12,30 @@
 import * as THREE from 'three';
 import { PostProcessHandler } from '../PostProcessHandler.js';
 import { CAMERA_FOV, CAMERA_NEAR, CAMERA_FAR, CAMERA_Z } from '../config.js';
+import { resolveTuning } from '../Utils.js';
 
 class ThreeVisualizer {
 
     /**
      * @param {{
      *   id: string, name: string, variants?: Array,
-     *   renderer: THREE.WebGLRenderer, context?: {width?: number, height?: number, pixelRatio?: number, platformMobile?: boolean},
-     *   usePostProcess?: boolean
+     *   renderer: THREE.WebGLRenderer,
+     *   context?: {width?: number, height?: number, pixelRatio?: number, platformMobile?: boolean, tuning?: object},
+     *   usePostProcess?: boolean, tuning?: object
      * }} options
+     *
+     * `tuning` holds the scene's adjustable knobs and their defaults. A host
+     * (another app embedding the scenes) may override any of them through
+     * `context.tuning`; the result is `this.tuning`.
      */
-    constructor({ id, name, variants = [], renderer, context = {}, usePostProcess = true }) {
+    constructor({ id, name, variants = [], renderer, context = {}, usePostProcess = true, tuning = {} }) {
         this.id = id;
         this.name = name;
         this.variants = variants;
         this.renderer = renderer;
         this.context = context;
         this.usePostProcess = usePostProcess;
+        this.tuning = resolveTuning(tuning, context.tuning, name);
 
         this.active = false;
         this._built = false;
