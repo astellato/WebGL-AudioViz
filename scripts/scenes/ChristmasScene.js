@@ -66,7 +66,7 @@ class ChristmasScene extends ThreeVisualizer {
         const loader = new THREE.TextureLoader();
         const texture = (name, data = false) => {
             const map = typeof document === 'undefined' ? new THREE.Texture() :
-                loader.load(`${import.meta.env.BASE_URL}christmas/${name}.webp`);
+                loader.load(this.tuning.textureUrl(name));
             if (!data) map.colorSpace = THREE.SRGBColorSpace;
             map.wrapS = map.wrapT = THREE.RepeatWrapping;
             map.anisotropy = 4;
@@ -250,7 +250,15 @@ class ChristmasScene extends ThreeVisualizer {
     }
 }
 
+// What a host may adjust through `context.tuning` (see ThreeVisualizer).
+// textureUrl maps a surface name (e.g. 'brick') to the URL its WebP loads from.
+// The web app serves them from public/christmas/; a host that cannot use those
+// URLs as WebGL textures (the TV's file: page) supplies data: URLs instead.
+const tuning = {
+    textureUrl: name => `${import.meta.env.BASE_URL}christmas/${name}.webp`,
+};
+
 export const christmasDefinition = {
-    id: 'christmas-hearth', name: 'Christmas Hearth', variants: settings.variants,
+    id: 'christmas-hearth', name: 'Christmas Hearth', variants: settings.variants, tuning,
     create: context => new ChristmasScene(context),
 };
