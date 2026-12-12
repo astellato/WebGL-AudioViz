@@ -68,6 +68,13 @@ export const CONTRAST_MULT = new Vector3(0.3, 0.3, 0.3);
 export const OSCILATION_MULT = new Vector3(1, 0.2, 1);
 export const PHASE_MULT = new Vector3(0.4, 0.4, 0.4);
 
+// Blob knobs a host may adjust per platform (the scene's `tuning`).
+export const BLOB = {
+    audioSensitivity: 1,    // scales the band levels and overall level the blob reacts to
+    outlineAbove: 0.9,      // the outline (Sobel) pass shows while the unscaled
+    outlineBelow: 0.98,     // overall level is strictly between these two
+};
+
 // Beat detection (spectral flux + adaptive threshold). Starting values;
 // tuned by ear against real tracks.
 export const BEAT_WINDOW_SECONDS = 1.0;

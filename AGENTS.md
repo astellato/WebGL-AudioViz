@@ -142,6 +142,33 @@ on a timer and never ticks while audio is paused or the tab is hidden.
 **Config.** All tuning constants live in `scripts/config.js` and are read-only
 after import. Mutable per-frame state lives on the owning object, never here.
 
+**Shared with Aurral TV.** This repo is also the `webgl-audioviz` package: the
+Aurral Android TV app (`bigpapa/aurral-android-tv` on Gitea, `visualizer/`)
+installs it from a git tag and imports scenes by subpath, e.g.
+`webgl-audioviz/scenes/BlobScene.js` (`package.json` `exports` maps `./*` to
+`scripts/*`; `files` ships only `scripts/`). Consequences:
+
+- Everything under `scripts/` is public API to the TV app. Renaming or moving a
+  scene, shader or audio module, or changing a scene definition's shape, breaks
+  it on its next update. `tests/package.test.js` guards the exports map.
+- `three` and `butterchurn*` are **peer** dependencies (and dev dependencies
+  here), so a host bundles exactly one copy of three. Don't move them back to
+  `dependencies`.
+- The TV app chooses its own lineup by importing only the definitions it ships,
+  so drafts and desktop-only scenes can live here freely. It does not use
+  `scenes/index.js`, `app/` or `AudioAnalyzer.js` (it has its own PCM analyzer
+  built on `SpectrumBands` and `BeatDetector`).
+- **Per-platform adjustments go through a scene's `tuning`, never a fork.** A
+  definition declares its adjustable knobs and their defaults as `tuning` and
+  passes the same object to `ThreeVisualizer`; the host overrides any of them
+  with `context.tuning`, and the scene reads `this.tuning`. Unknown keys throw
+  (`resolveTuning` in `Utils.js`). Today: Blob (`BLOB` in `config.js`:
+  `audioSensitivity`, `outlineAbove`, `outlineBelow`), Audio Tunnel and Fairy
+  Dust (`slowFrameSeconds`). Add a knob when the TV needs a new adjustment, and
+  keep the default equal to the web behaviour.
+- Releasing to the TV: merge, then tag `main` as `viz-vX.Y.Z` and push the tag.
+  The TV repo bumps its dependency to that tag and rebuilds its bundle.
+
 ## Best practices
 
 ### Agent workflow
@@ -181,6 +208,9 @@ after import. Mutable per-frame state lives on the owning object, never here.
   materials and the post-process composer. The base class handles the rest.
 - Register the scene's definition in `scripts/scenes/index.js`; order there is
   the on-screen lineup order. Give it meaningful named variants if it has them.
+- If a value might need to differ on the TV, read it from `this.tuning` and
+  declare it in the definition's `tuning` (see *Shared with Aurral TV*).
+  Module-level helpers can't see `this.tuning`, so keep tunable reads in methods.
 - Don't spin up additional WebGL contexts casually. There is exactly one shared
   renderer; the Butterchurn scene is a deliberate, isolated exception.
 - **Preserve the guards**: the autoplay unlock (`resumeAudioContext()` on the

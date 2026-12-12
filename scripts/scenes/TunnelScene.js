@@ -194,7 +194,7 @@ class TunnelScene extends ThreeVisualizer {
         this.frameTime += dt;
         this.frames++;
         if (this.frameTime < 1) return;
-        const slow = this.frameTime / this.frames > TUNNEL.slowFrameSeconds;
+        const slow = this.frameTime / this.frames > this.tuning.slowFrameSeconds;
         this.frameTime = this.frames = 0;
         if (slow && this.quality > TUNNEL.minQuality) {
             this.quality = Math.max(TUNNEL.minQuality, this.quality * 0.8);
@@ -216,17 +216,22 @@ class TunnelScene extends ThreeVisualizer {
     }
 }
 
+// What a host may adjust through `context.tuning` (see ThreeVisualizer).
+const tuning = { slowFrameSeconds: TUNNEL.slowFrameSeconds };
+
 const tunnelSceneDefinition = {
     id: 'tunnel',
     name: 'Audio Tunnel',
     randomStartVariant: true,
     variants: TUNNEL.variants,
+    tuning,
     create: (ctx) => new TunnelScene({
         id: 'tunnel',
         name: 'Audio Tunnel',
         variants: TUNNEL.variants,
         renderer: ctx.renderer,
         context: ctx,
+        tuning,
     }),
 };
 
