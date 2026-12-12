@@ -13,6 +13,25 @@ import { Vector3 } from 'three';
 export const FFT_SIZE = 2048;
 export const AUDIO_LEVELS = 6;
 
+export const CHRISTMAS = {
+    tourSeconds: 100,
+    attackSeconds: [.065, .105, .055],
+    releaseSeconds: [.21, .32, .19],
+    sweepSeconds: 1.65,
+    sweepInterval: 1.5,
+    sparkInterval: 0.65,
+    steamResponse: .24,
+    mouse: {
+        restSeconds: 32, firstRest: 6, strength: .72, loudness: .68,
+        speed: 2.85, boundLength: .53, turnSeconds: .19, sniffSeconds: 5.3,
+    },
+    snowCount: 650,
+    variants: [
+        { name: 'Christmas Eve', bulbs: [0xffe6bc, 0xffcc79, 0xfffaeb, 0xffd69a, 0xffb763] },
+        { name: 'Candlelight', bulbs: [0xff9a32, 0xffc775, 0xff821f] },
+    ],
+};
+
 // Crossfade when switching audio source (seconds). Long enough to hear the
 // default track fade out, short enough not to feel sluggish.
 export const AUDIO_FADE_SECONDS = 0.4;
