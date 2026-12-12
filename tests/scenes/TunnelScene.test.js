@@ -110,3 +110,13 @@ it('drops resolution on a GPU that cannot keep up, down to a floor', () => {
     for (let t = 0; t < 20; t += .04) scene.onUpdate(audioAt(), quiet, .04);
     expect(scene.quality).toBe(TUNNEL.minQuality);
 });
+
+it('lets a host move the slow-frame limit through its tuning', () => {
+    expect(tunnelSceneDefinition.tuning).toEqual({ slowFrameSeconds: TUNNEL.slowFrameSeconds });
+    const capped = tunnelSceneDefinition.create({ ...context, tuning: { slowFrameSeconds: 1 / 26 } });
+    for (let t = 0; t < 10; t += 1 / 30) capped.onUpdate(audioAt(), quiet, 1 / 30);
+    expect(capped.quality).toBe(1);
+    const stock = tunnelSceneDefinition.create(context);
+    for (let t = 0; t < 10; t += 1 / 30) stock.onUpdate(audioAt(), quiet, 1 / 30);
+    expect(stock.quality).toBeLessThan(1);
+});

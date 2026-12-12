@@ -250,7 +250,7 @@ class FairyDustScene extends ThreeVisualizer {
         this.frameTime += dt;
         this.frames++;
         if (this.frameTime < 1) return;
-        const slow = this.frameTime / this.frames > FAIRY_DUST.slowFrameSeconds;
+        const slow = this.frameTime / this.frames > this.tuning.slowFrameSeconds;
         this.frameTime = this.frames = 0;
         if (slow && this.quality > FAIRY_DUST.minQuality) {
             this.quality = Math.max(FAIRY_DUST.minQuality, this.quality * 0.75);
@@ -282,17 +282,22 @@ class FairyDustScene extends ThreeVisualizer {
     }
 }
 
+// What a host may adjust through `context.tuning` (see ThreeVisualizer).
+const tuning = { slowFrameSeconds: FAIRY_DUST.slowFrameSeconds };
+
 const fairyDustSceneDefinition = {
     id: 'fairydust',
     name: 'Fairy Dust',
     randomStartVariant: true,
     variants: FAIRY_DUST.variants,
+    tuning,
     create: (ctx) => new FairyDustScene({
         id: 'fairydust',
         name: 'Fairy Dust',
         variants: FAIRY_DUST.variants,
         renderer: ctx.renderer,
         context: ctx,
+        tuning,
     }),
 };
 
