@@ -1,4 +1,5 @@
-import { it, expect } from 'vitest';
+import { it, expect, vi, afterEach } from 'vitest';
+import * as THREE from 'three';
 import { christmasDefinition } from '../../scripts/scenes/ChristmasScene.js';
 import { CHRISTMAS } from '../../scripts/config.js';
 
@@ -106,4 +107,28 @@ it('visits both sides of the room and returns to the opening shot without a cut'
     expect(Math.max(...xs)).toBeGreaterThan(2);
     expect(sample(CHRISTMAS.tourSeconds-.01).distanceTo(start)).toBeLessThan(.01);
     scene.dispose();
+});
+
+afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+});
+
+it('loads its surfaces from the public folder unless a host supplies the URLs', () => {
+    vi.stubGlobal('document', {});
+    const load = vi.spyOn(THREE.TextureLoader.prototype, 'load').mockImplementation(() => new THREE.Texture());
+    const host = christmasDefinition.create({
+        renderer: { domElement: { height: 720 }, render() {} }, width: 1280, height: 720,
+        tuning: { textureUrl: name => `data:image/webp;${name}` },
+    });
+    host.activate();
+    const urls = load.mock.calls.map(([url]) => url);
+    expect(urls).toContain('data:image/webp;brick');
+    expect(urls.every(url => url.startsWith('data:image/webp;'))).toBe(true);
+    host.dispose();
+
+    load.mockClear();
+    const web = room();
+    expect(load.mock.calls.map(([url]) => url)).toContain(`${import.meta.env.BASE_URL}christmas/brick.webp`);
+    web.dispose();
 });
