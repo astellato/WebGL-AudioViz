@@ -1,0 +1,256 @@
+/*
+    ChristmasScene.js - a slow Christmas Eve tour, lit by the music.
+    Copyright © 2021 Anthony Stellato
+*/
+
+import * as THREE from 'three';
+import { ThreeVisualizer } from './ThreeVisualizer.js';
+import { CHRISTMAS as settings } from '../config.js';
+import { buildRoom } from './ChristmasRoom.js';
+import { makeMouse } from './HearthMouse.js';
+import {
+    fireVertex, fireFragment, candleFragment, glowVertex, glowFragment, lensVertex, lensFragment,
+} from '../shaders/Christmas.js';
+
+// Position and gaze share the same knots so a dolly never outruns its subject.
+const shots = [
+    [1.68, 1.18, 10.45, .29, 2.18, 1],
+    [2.26, 1.05, 9.8, .48, 2.1, 1],
+    [2, 1.32, 6.3, .04, 1.48, 1],
+    [.4, 1.65, 5.4, 0, 1.39, 1],
+    [-1.4, 2.46, 6.7, -.12, 2.48, 1],
+    [-2.84, 2.15, 7.3, -3.1, 2.36, .3],
+    [-1.86, 1.78, 8.5, -2.52, 2.22, .5],
+    [-.72, 2.55, 10.3, 0, 2.1, 1],
+    [1.74, 2.91, 8, 2.86, 2.85, 1.7],
+    [3.4, 1.48, 6.85, 3.2, 1.55, 2],
+    [3.88, 1.15, 8.5, 1.7, 1.94, 1],
+];
+const path = offset => new THREE.CatmullRomCurve3(
+    shots.map(shot => new THREE.Vector3(...shot.slice(offset, offset+3))), true, 'catmullrom', .42);
+const cameraPath = path(0), gazePath = path(3);
+
+class ChristmasScene extends ThreeVisualizer {
+    constructor(context) {
+        super({ ...christmasDefinition, renderer: context.renderer, context, usePostProcess: false });
+        this.animateWhilePaused = true;
+        this.time = this.drift = this.sparkWait = 0;
+        this.sweepAge = settings.sweepSeconds;
+        this.sweepStrength = 0;
+        this.flameTime = 0;
+        this.levels = [0, 0, 0];
+        this.target = new THREE.Vector3();
+    }
+
+    build() {
+        this.scene.fog = null;
+        this.scene.background = new THREE.Color(0x291822);
+        const lamp = (color, x, y, z, intensity) => {
+            const light = new THREE.PointLight(color, intensity, 9, 1.6);
+            light.position.set(x, y, z);
+            this.scene.add(light);
+            return light;
+        };
+        this.scene.add(new THREE.HemisphereLight(0xfff0d7, 0xbb8360, .57));
+        this.firelight = lamp(0xff932d, 0, .81, 1.35, 5);
+        this.coals = lamp(0xff6a14, 0, .53, .69, 3);
+        this.candlelight = lamp(0xffd284, 1.31, 3.26, 1.29, 3);
+        this.leftCandles = lamp(0xffcb76, -1.31, 3.26, 1.29, 3);
+        lamp(0x789fff, -3.55, 3.1, .84, 4);
+        this.treeLower = lamp(0xffce88, 3.2, 2.2, 3.7, 5);
+        this.treeUpper = lamp(0xffdd97, 3.61, 3.53, 2.4, 2.8);
+        lamp(0xffc579, -3.6, 2.9, 3.2, 3);
+        this.bulbs = [];
+        this.candles = [];
+        this.textures = [];
+        const loader = new THREE.TextureLoader();
+        const texture = (name, data = false) => {
+            const map = typeof document === 'undefined' ? new THREE.Texture() :
+                loader.load(`${import.meta.env.BASE_URL}christmas/${name}.webp`);
+            if (!data) map.colorSpace = THREE.SRGBColorSpace;
+            map.wrapS = map.wrapT = THREE.RepeatWrapping;
+            map.anisotropy = 4;
+            this.textures.push(map);
+            return map;
+        };
+        this.fire = { time: { value: 0 }, bass: { value: 0 }, mid: { value: 0 }, flowTime: { value: 0 } };
+        const emissive = {
+            vertexShader: fireVertex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        };
+        const wick = new THREE.PlaneGeometry(.136,.194).translate(0,.097,0);
+        this.room = buildRoom(this.scene, (x,y,z) => {
+            // A beat climbs the tree, circles the wreath and runs along the mantel.
+            const path = y > 4.5 ? (x+9)/18 : x > 2 || z > 1.75 ? (y-.4)/4.2 :
+                y > 2.7 && x > -2 ? .5+Math.atan2(x,3.57-y)/(2*Math.PI) :
+                x < -2 ? (x+5)/3 : (x+2)/4;
+            this.bulbs.push({ x, y, z, path });
+        },
+            (x,y,z) => {
+                const flame = new THREE.Mesh(wick, new THREE.ShaderMaterial({
+                    ...emissive, fragmentShader: candleFragment,
+                    uniforms: { ...this.fire, phase: { value: x*8 } },
+                }));
+                flame.position.set(x,y,z);
+                this.scene.add(flame);
+                this.candles.push(flame);
+            }, texture);
+        this.updateMouse = makeMouse(this.scene,texture('fur'));
+
+        // Flames behind, between and licking over the logs.
+        for (const [layer,z,h,w] of [[0,.71,1.38,1.78],[.5,1.11,1.12,1.58],[1,1.335,.69,1.52]]) {
+            const flames = new THREE.Mesh(new THREE.PlaneGeometry(w,h),
+                new THREE.ShaderMaterial({
+                    ...emissive, fragmentShader: fireFragment,
+                    uniforms: { ...this.fire, layer: { value: layer } },
+                }));
+            flames.position.set(0,.24+h/2,z);
+            this.scene.add(flames);
+        }
+        this.sparks = Array.from({ length: 24 }, () => ({ age: 2 }));
+        this.snow = Array.from({ length: settings.snowCount }, () => ({
+            x: Math.random()*7-7, y: Math.random()*6, z: -Math.random()*4-.2,
+            speed: .38+Math.random()*.56,
+        }));
+        this.makeLights();
+        const lens = new THREE.Mesh(new THREE.PlaneGeometry(2,2), new THREE.ShaderMaterial({
+            vertexShader: lensVertex, fragmentShader: lensFragment,
+            transparent: true, depthTest: false, depthWrite: false,
+        }));
+        lens.renderOrder = 1;
+        lens.frustumCulled = false;
+        this.scene.add(lens);
+    }
+
+    makeLights() {
+        const count = this.bulbs.length + this.candles.length + this.snow.length + 3*this.sparks.length;
+        const geometry = new THREE.BufferGeometry();
+        for (const name of ['position','size','tint']) {
+            const width = name === 'size' ? 1 : 3;
+            geometry.setAttribute(name, new THREE.BufferAttribute(new Float32Array(count*width), width)
+                .setUsage(THREE.DynamicDrawUsage));
+        }
+        this.lights = geometry.attributes;
+        this.height = { value: 1 };
+        const points = new THREE.Points(geometry, new THREE.ShaderMaterial({
+            uniforms: { height: this.height }, vertexShader: glowVertex, fragmentShader: glowFragment,
+            transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        }));
+        points.frustumCulled = false;
+        this.scene.add(points);
+    }
+
+    sweep(path) {
+        const distance = this.sweepAge/settings.sweepSeconds*1.5-.25-path;
+        return this.sweepStrength*Math.max(0, 1-16*distance*distance)**2;
+    }
+
+    updateLights(mid, high) {
+        const { position, tint, size } = this.lights;
+        const t = this.time;
+        const palette = this.variants[this._variantIndex].bulbs;
+        let i = 0;
+        const glow = (x,y,z,diameter,color,level) => {
+            position.setXYZ(i,x,y,z);
+            size.setX(i,diameter);
+            tint.setXYZ(i, (color >> 16)*level/255, ((color >> 8)&255)*level/255, (color&255)*level/255);
+            i++;
+        };
+        for (const b of this.bulbs) {
+            const blink = .5+.5*Math.sin(i*17.4+t*(1.3+i%5*.31));
+            const shimmer = blink**3*(.12+high*.91);
+            const energy = .42*mid+.32*high+shimmer+this.sweep(b.path);
+            glow(b.x,b.y,b.z,.17+.22*energy,palette[i%palette.length],.29+.79*energy);
+        }
+        for (const c of this.candles) {
+            c.quaternion.copy(this.camera.quaternion);
+            const { x, y, z } = c.position;
+            glow(x,y+.055,z+.02,.52+.48*mid,0xff9326,.28+mid*.5);
+        }
+        for (const s of this.sparks) {
+            if (s.age >= 1) continue;
+            for (let j = 0; j < 3; j++) {
+                const a = Math.max(0,s.age-.012*j);
+                const x = s.x+.095*Math.sin(7*a+s.phase)+a*s.wind;
+                glow(x, .58+a*s.rise, 1.36, .195-.04*j, 0xff8b20, 1.65*(1-a)/(j+1));
+            }
+        }
+        for (const s of this.snow) {
+            const y = 6-(s.y+this.drift*s.speed)%6;
+            // Negative diameter selects a soft snow disc instead of a bulb halo.
+            glow(s.x+.18*Math.sin(t*.6+s.y),y,s.z,-.048-.022*high,0xc0eaff,.36+.56*high);
+        }
+        // Hide unused spark slots.
+        while (i < size.count) glow(0,-2,0,0,0,0);
+        position.needsUpdate = tint.needsUpdate = size.needsUpdate = true;
+        this.height.value = this.renderer.domElement.height;
+    }
+
+    onUpdate(audio, beats, dt) {
+        this.time += dt;
+        for (let i = 0; i < 3; i++) {
+            // The analyzer already smooths and normalizes against a rolling peak.
+            // Expand contrast near that peak instead of averaging the transients away.
+            const level = ((audio.getAverage(2*i)+audio.getAverage(2*i+1))*.5)**2;
+            const tau = level > this.levels[i] ? settings.attackSeconds[i] : settings.releaseSeconds[i];
+            this.levels[i] += (level-this.levels[i])*(1-Math.exp(-dt/tau));
+        }
+        const [bass, mid, high] = this.levels;
+        this.sweepAge += dt;
+        if (beats?.onBeat && this.sweepAge >= settings.sweepInterval) {
+            this.sweepAge = 0;
+            this.sweepStrength = .62+.48*Math.min(1, beats.strength || 0);
+        }
+        this.treeLower.intensity = 1.6+4.4*mid+2.9*this.sweep(.28);
+        this.treeUpper.intensity = .85+2.9*high+1.9*this.sweep(.78);
+        this.drift += dt*(.44+.82*high);
+        this.flameTime += dt*(.57+.94*bass);
+        this.fire.time.value = this.time;
+        this.fire.flowTime.value = this.flameTime;
+        this.fire.bass.value = bass;
+        this.fire.mid.value = mid;
+        const flicker = .25*Math.sin(this.time*9)+.16*Math.sin(this.time*14+.8*Math.cos(this.time*3));
+        this.firelight.intensity = 1.45+6.6*bass+flicker;
+        this.coals.intensity = 1.28+3.1*bass-flicker;
+        this.room.char.emissiveIntensity = .35+1.6*bass+.14*flicker;
+        const { warmth, age } = this.room.steam;
+        warmth.value += (audio.getAverage(3)**2-warmth.value)*(1-Math.exp(-dt/settings.steamResponse));
+        age.value += dt*(1.55+2.35*warmth.value);
+        this.candlelight.intensity = 1.1+3.05*mid+.13*Math.sin(this.time*4);
+        this.leftCandles.intensity = 1.1+3.05*mid+.15*Math.sin(this.time*4.7);
+        this.sparkWait -= dt;
+        for (const spark of this.sparks) spark.age += dt;
+        if (beats?.onBeat && this.sparkWait <= 0) {
+            this.sparkWait = settings.sparkInterval;
+            let count = 4+Math.round(6*Math.min(1, beats.strength || 0));
+            for (const spark of this.sparks) {
+                if (spark.age < 1) continue;
+                spark.age = 0;
+                spark.x = Math.random()-.5;
+                spark.rise = .74+Math.random()*.8;
+                spark.phase = Math.random()*Math.PI*2;
+                spark.wind = Math.random()*.4-.2;
+                if (--count === 0) break;
+            }
+        }
+        const phase = (this.time/settings.tourSeconds)%1;
+        cameraPath.getPoint(phase, this.camera.position);
+        gazePath.getPoint(phase, this.target);
+        this.camera.lookAt(this.target);
+        this.updateLights(mid, high);
+        const fov = THREE.MathUtils.clamp(66/this.camera.aspect, 36, 54);
+        if (this.camera.fov !== fov) {
+            this.camera.fov = fov;
+            this.camera.updateProjectionMatrix();
+        }
+        this.updateMouse(beats,audio.getRelativeTotal?.() ?? 0,dt,this.camera);
+    }
+
+    onDispose() {
+        this.textures?.forEach(map => map.dispose());
+    }
+}
+
+export const christmasDefinition = {
+    id: 'christmas-hearth', name: 'Christmas Hearth', variants: settings.variants,
+    create: context => new ChristmasScene(context),
+};

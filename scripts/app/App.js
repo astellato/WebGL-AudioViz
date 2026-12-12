@@ -346,7 +346,7 @@ class App {
 
         requestAnimationFrame(this.animate);
 
-        if (this.isPlaying()) {
+        if (this.isPlaying() || this.sceneManager.activeScene?.animateWhilePaused) {
             this.render();
         }
 
