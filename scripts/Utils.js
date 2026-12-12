@@ -61,4 +61,16 @@ function hasTabAudioCapture(){
     }
 }
 
-export { isMobile, isIOS, clamp, checkIsNan, hasWebGL2, hasMicrophone, hasTabAudioCapture };
+// A scene's tuning: its declared defaults with a host's small adjustments on
+// top. Only keys the scene declares are accepted, so a typo, or a knob the
+// scene does not read, fails loudly instead of being silently ignored.
+function resolveTuning(defaults = {}, overrides = {}, owner = 'scene'){
+    for(const key of Object.keys(overrides)){
+        if(!Object.hasOwn(defaults, key)){
+            throw new Error(`${owner}: unknown tuning "${key}" (tunable: ${Object.keys(defaults).join(', ') || 'none'})`);
+        }
+    }
+    return Object.freeze({ ...defaults, ...overrides });
+}
+
+export { isMobile, isIOS, clamp, checkIsNan, hasWebGL2, hasMicrophone, hasTabAudioCapture, resolveTuning };

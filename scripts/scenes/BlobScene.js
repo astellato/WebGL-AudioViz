@@ -16,7 +16,7 @@ import { StarFieldShader } from '../shaders/StarFieldShader.js';
 import {
     SPHERE_RADIUS, SPHERE_RESOLUTION, DISPLACE_STRENGTH, NOISE_MAX,
     BRIGHTNESS_MIN, CONTRAST_MIN, OSCILATION_MIN, PHASE_MIN,
-    BRIGHTNESS_MULT, CONTRAST_MULT, OSCILATION_MULT, PHASE_MULT, BEAT_PULSE,
+    BRIGHTNESS_MULT, CONTRAST_MULT, OSCILATION_MULT, PHASE_MULT, BEAT_PULSE, BLOB,
 } from '../config.js';
 
 const WORLD_AXIS_UP = new THREE.Vector3(0, 1, 0);
@@ -127,21 +127,26 @@ class BlobScene extends ThreeVisualizer {
     onUpdate(audio, beats, deltaTime) {
         this.elapsedTime += deltaTime;
 
-        const displace = DISPLACE_STRENGTH * audio.getAverage(5) * deltaTime + BEAT_PULSE * beats.strength;
-        const rotate = audio.getRelativeTotal() * deltaTime * 2.0;
+        const sensitivity = this.tuning.audioSensitivity;
+        const level = audio.getRelativeTotal();
+        const displace = sensitivity * (
+            DISPLACE_STRENGTH * audio.getAverage(5) * deltaTime + BEAT_PULSE * beats.strength
+        );
+        const rotate = level * sensitivity * deltaTime * 2.0;
         this.sphereMesh.rotateOnWorldAxis(WORLD_AXIS_UP, rotate);
 
-        this.updateShaders(audio, displace);
+        this.updateShaders(audio, displace, level);
     }
 
-    updateShaders(audio, displace) {
-        const avg0 = audio.getAverage(0);
-        const avg1 = audio.getAverage(1);
-        const avg2 = audio.getAverage(2);
-        const avg3 = audio.getAverage(3);
-        const avg4 = audio.getAverage(4);
-        const avg5 = audio.getAverage(5);
-        const s = audio.getRelativeTotal();
+    updateShaders(audio, displace, level = audio.getRelativeTotal()) {
+        const { audioSensitivity: sensitivity, outlineAbove, outlineBelow } = this.tuning;
+        const avg0 = audio.getAverage(0) * sensitivity;
+        const avg1 = audio.getAverage(1) * sensitivity;
+        const avg2 = audio.getAverage(2) * sensitivity;
+        const avg3 = audio.getAverage(3) * sensitivity;
+        const avg4 = audio.getAverage(4) * sensitivity;
+        const avg5 = audio.getAverage(5) * sensitivity;
+        const s = level * sensitivity;
 
         const palette = this.palette;
 
@@ -186,7 +191,8 @@ class BlobScene extends ThreeVisualizer {
         this.blobUniforms.uPhase.value = this.uPhase;
 
         // post processing
-        this.postProcess.enableSobelPass(s > 0.9 && s < 0.98);
+        // The unscaled level, so a lower sensitivity can still reach the outline.
+        this.postProcess.enableSobelPass(level > outlineAbove && level < outlineBelow);
         this.postProcess.afterImagePass.uniforms['damp'].value = 0.02 + avg0 * 0.97;
         const bloomStrength = avg4 * 0.25;
         this.postProcess.unrealBloomPass.strength = bloomStrength;
@@ -217,6 +223,7 @@ const blobSceneDefinition = {
     name: 'Blob',
     randomStartVariant: true,
     variants,
+    tuning: BLOB,
     create: (ctx) => new BlobScene({
         id: 'blob',
         name: 'Blob',
@@ -224,6 +231,7 @@ const blobSceneDefinition = {
         renderer: ctx.renderer,
         context: ctx,
         usePostProcess: true,
+        tuning: BLOB,
     }),
 };
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { hasWebGL2, hasMicrophone, hasTabAudioCapture } from '../scripts/Utils.js';
+import { hasWebGL2, hasMicrophone, hasTabAudioCapture, resolveTuning } from '../scripts/Utils.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -33,4 +33,18 @@ it('detects microphone and tab-audio capture', () => {
   vi.stubGlobal('navigator', { userAgent: 'x' });
   expect(hasMicrophone()).toBe(false);
   expect(hasTabAudioCapture()).toBe(false);
+});
+
+describe('resolveTuning', () => {
+  it('layers a host\'s overrides over the declared defaults', () => {
+    const tuning = resolveTuning({ a: 1, b: 2 }, { b: 3 }, 'Test');
+    expect(tuning).toEqual({ a: 1, b: 3 });
+    expect(Object.isFrozen(tuning)).toBe(true);
+    expect(resolveTuning({ a: 1 })).toEqual({ a: 1 });
+  });
+
+  it('rejects a knob the scene does not declare', () => {
+    expect(() => resolveTuning({ a: 1 }, { c: 1 }, 'Test')).toThrow('Test: unknown tuning "c" (tunable: a)');
+    expect(() => resolveTuning({}, { c: 1 }, 'Test')).toThrow('(tunable: none)');
+  });
 });
