@@ -113,6 +113,18 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
+it('only renders a paused scene if it opts into ambient animation', () => {
+    vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(0);
+    app.stats = { update() {} };
+    app.render = vi.fn();
+    app.sceneManager = { activeScene: {} };
+    app.animate();
+    expect(app.render).not.toHaveBeenCalled();
+    app.sceneManager.activeScene = { animateWhilePaused: true };
+    app.animate();
+    expect(app.render).toHaveBeenCalledOnce();
+});
+
 describe('App.begin guards', () => {
     it('a second begin while the first is pending returns false without acquiring again', async () => {
         const first = app.begin(AUDIOINPUTS.MIC);
