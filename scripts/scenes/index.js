@@ -16,6 +16,7 @@ import { particleDanceSceneDefinition } from './ParticleDanceScene.js';
 import { butterchurnSceneDefinition } from './ButterchurnScene.js';
 import { witnessVaultDefinition } from './WitnessVaultScene.js';
 import { sunsetDriveDefinition } from './SunsetDriveScene.js';
+import { christmasDefinition } from './ChristmasScene.js';
 
 const SCENE_DEFINITIONS = [
     blobSceneDefinition,
@@ -26,6 +27,7 @@ const SCENE_DEFINITIONS = [
     butterchurnSceneDefinition,
     witnessVaultDefinition,
     sunsetDriveDefinition,
+    christmasDefinition,
 ];
 
 export { SCENE_DEFINITIONS };
