@@ -5,11 +5,33 @@
 
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { billboardVertex, moonFragment, shadowVertex, shadowFragment, steamFragment } from '../shaders/Christmas.js';
+import { CHRISTMAS } from '../config.js';
+import { PartKit, boardGeometry } from './ChristmasParts.js';
+import {
+    billboardVertex, fireVertex, moonFragment, frostFragment, shadowVertex, shadowFragment, steamFragment,
+} from '../shaders/Christmas.js';
 
 const red = 0xa00918, gold = 0xf4c879, cream = 0xffedc4;
 const wood = 0x633222, dark = 0x321920;
 const { sin, cos, PI } = Math;
+
+// Presents stand well apart: small ones tucked under the boughs inside the
+// train's oval, larger ones outside it. Angles run from the front (+z).
+export function presentLayout(tree = CHRISTMAS.tree, [a, b] = CHRISTMAS.train.radii) {
+    let seed = 11;
+    const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    const spots = [[-1.3,.64],[-.66,.66],[0,.68],[.62,.66],[1.22,.64],[1.85,.62],
+        [-.62,1.36],[.12,1.42],[.85,1.34],[1.5,1.27]];
+    return spots.map(([angle, k], i) => {
+        const inner = k < 1;
+        return {
+            x: tree.x+k*a*sin(angle), z: tree.z+k*b*cos(angle),
+            w: inner ? .28+rand()*.12 : .34+rand()*.18,
+            h: inner ? .2+rand()*.2 : .28+rand()*.36,
+            yaw: rand()*.8-.4, round: i === 3 || i === 8,
+        };
+    });
+}
 
 // Sweep a soft oval between the instep and heel seams. The cuff rolls over
 // the leg; the final rings turn diagonally into the toe. UVs follow the yarn.
@@ -122,7 +144,18 @@ export function buildRoom(scene, bulb, candle, texture) {
     const wool = texture('herringbone');
     const cloth = new THREE.MeshPhongMaterial({ map: wool, bumpMap: knit, bumpScale: .015, specular: 0x080605 });
     const woodFinish = new THREE.MeshPhongMaterial({ map: oak, bumpMap: oak, bumpScale: .018 });
-    const timber = batch(new THREE.BoxGeometry(), woodFinish);
+    // Boards are merged rather than instanced so each keeps grain at the
+    // room's scale, running along its length, with softened edges.
+    const boards = new PartKit();
+    const boardFinish = new THREE.MeshPhongMaterial({
+        map: oak, bumpMap: oak, bumpScale: .01, vertexColors: true, shininess: 34, specular: 0x2b1d13,
+    });
+    let grain = 1;
+    function timber(color, x, y, z, w, h, d, yaw = 0, bevel = .012) {
+        const geometry = boardGeometry(w, h, d, .95, grain++, bevel);
+        boards.add(boardFinish, geometry, color, x, y, z, 1, 1, 1, 0, yaw);
+        geometry.dispose();
+    }
     const turned = batch(new THREE.CylinderGeometry(.5,.5,1,36),woodFinish);
     const gift = batch(new THREE.BoxGeometry(), new THREE.MeshPhongMaterial({ map: tartan }));
     const paper = batch(new THREE.BoxGeometry(), new THREE.MeshLambertMaterial({ map: texture('paper') }));
@@ -161,6 +194,26 @@ export function buildRoom(scene, bulb, candle, texture) {
     const shade = batch(new THREE.PlaneGeometry(), new THREE.ShaderMaterial({
         vertexShader: shadowVertex, fragmentShader: shadowFragment, transparent: true, depthWrite: false,
     }));
+    const book = batch(new THREE.BoxGeometry(), new THREE.MeshPhongMaterial({
+        bumpMap: knit, bumpScale: .004, shininess: 16, specular: 0x231810,
+    }));
+    const leafShape = new THREE.Shape();
+    leafShape.moveTo(0, 0);
+    leafShape.quadraticCurveTo(.35, .26, 1, 0);
+    leafShape.quadraticCurveTo(.35, -.26, 0, 0);
+    const leaf = batch(new THREE.ShapeGeometry(leafShape, 6).rotateX(-PI/2), new THREE.MeshPhongMaterial({
+        side: THREE.DoubleSide, shininess: 30, specular: 0x2a1410,
+    }));
+    const gloss = new THREE.MeshPhongMaterial({
+        shininess: 70, specular: 0x5a4a40, envMap: reflection, combine: THREE.AddOperation, reflectivity: .05,
+    });
+    const paint = batch(new THREE.CylinderGeometry(.5, .5, 1, 20), gloss);
+    const lacquer = batch(new THREE.BoxGeometry(), gloss);
+    const icing = batch(new THREE.SphereGeometry(.5, 12, 8), new THREE.MeshPhongMaterial({
+        shininess: 45, specular: 0x6a6a6a,
+    }));
+    const glowing = batch(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    const frost = { warmth: { value: 0 } };
     const steam = { age: { value: 0 }, warmth: { value: 0 } };
     function shadow(x, z, w, d) {
         shade(0, x, .052, z, w, d, 1, 0, 0, -PI/2);
@@ -221,11 +274,15 @@ export function buildRoom(scene, bulb, candle, texture) {
         masonry(wall,-8.375,4,-.12,7.25,8,.22,2.4);
         masonry(wall,-3.5,6,-.12,2.5,3.8,.22,2.4);
         for (let i = -16; i <= 16; i++) {
-            timber(0x9e7858,i*.7,.51,.04,.69,1.02,.12);
-            timber(0xc78652,i*.7+.34,.5,.11,.065,1,.06);
+            timber(0x9e7858,i*.7,.51,.04,.69,1.02,.12,0,.004);
+            timber(0xc78652,i*.7+.34,.5,.11,.065,1,.06,0,.008);
+            // Raised field with a chamfered border inside each panel.
+            timber(0xa47c5a,i*.7,.54,.1,.52,.58,.02,0,.004);
+            timber(0xb08664,i*.7,.54,.11,.44,.5,.02,0,.006);
         }
         for (const y of [.11, .97, 5.2]) timber(0xb77348, 0, y, .14, 22, .15, .18);
-        shade(0, 3.46, 2.2, .22, 4.65, 6.1, 1);
+        timber(0xc58a5a, 0, 1.055, .2, 22, .022, .1, 0, .01);
+        shade(0, CHRISTMAS.tree.x+.07, 2.2, .22, 4.65, 6.1, 1);
         const rug = new THREE.Mesh(new THREE.PlaneGeometry(6.6,4.24),
             new THREE.MeshLambertMaterial({ map: texture('rug') }));
         rug.rotation.x = -PI/2;
@@ -289,15 +346,63 @@ export function buildRoom(scene, bulb, candle, texture) {
                 winter(j%3 ? 0x204a7f : 0x6ea2ff, x+side*w*.46, h*(.14+j*.036), z+rand()*.07, w*1.6, w*2.35, 1, side*1.9);
             }
         }
-        for (const x of [-4.75,-3.5,-2.25]) timber(0xa87251, x, 2.54, .08, x === -3.5 ? .075 : .2, 3.24, .24);
-        for (const y of [1,2.55,4.1]) timber(0xa87251, -3.5, y, .1, 2.78, y === 2.55 ? .08 : .2, .28);
-        timber(0xd19865, -3.5, 1.03, .24, 3, .12, .5);
+        windowFrame(-3.5, -4.75, -2.25, 1.09, 4.1);
         for (const side of [-1,1]) {
             for (let i = 0; i < 5; i++) {
                 velvet(i%2 ? 0xc68573 : 0xffffff, -3.5+side*(1.07+i*.12), 2.49, .31+sin(i)*.08, .21, 3.54);
             }
         }
         for (let i = 0; i <= 36; i++) greenery(-5+i/12, 4.32-.28*sin(i*PI/36), .5, i);
+    }
+
+    // A double-hung sash window: lined reveals, moulded casing with a cornice,
+    // a nosed stool, and two sashes of six panes, each pane frosted.
+    function windowFrame(c, left, right, bottom, top) {
+        const stain = 0xa87251, liner = 0xb98762, sashColor = 0x9d6545;
+        const width = right-left;
+        for (const side of [-1,1]) {
+            const edge = side < 0 ? left : right;
+            timber(liner, edge-side*.025, (bottom+top)/2, -.11, .05, top-bottom, .24, 0, .006);
+            timber(stain, edge+side*.08, (bottom+top+.2)/2, .03, .19, top-bottom+.2, .07);
+            timber(0x94603f, edge+side*.19, (bottom+top+.2)/2, .045, .035, top-bottom+.2, .095, 0, .01);
+        }
+        timber(liner, c, top-.025, -.11, width, .05, .24, 0, .006);
+        timber(stain, c, top+.1, .03, width+.45, .2, .07);
+        timber(0x94603f, c, top+.215, .05, width+.52, .03, .1, 0, .01);
+        timber(0xb47b55, c, top+.265, .07, width+.62, .07, .14, 0, .02);
+        // Stool with a rounded nose, and the apron under it.
+        timber(0xc58d5f, c, bottom-.025, .11, width+.5, .05, .42, 0, .022);
+        timber(stain, c, bottom-.11, .07, width+.3, .12, .03, 0, .008);
+
+        const inside = width-.1, sashTop = top-.05, meet = (bottom+sashTop)/2;
+        const panes = [];
+        for (const [low, high, z] of [[bottom, meet+.03, -.045], [meet-.03, sashTop, -.1]]) {
+            const h = high-low;
+            for (const side of [-1,1]) timber(sashColor, c+side*(inside/2-.04), (low+high)/2, z, .08, h, .05, 0, .008);
+            const lowRail = z > -.07 ? .1 : .06;
+            timber(sashColor, c, low+lowRail/2, z, inside, lowRail, .05, 0, .008);
+            timber(sashColor, c, high-.035, z, inside, .07, .05, 0, .008);
+            const glass = { x0: c-inside/2+.08, x1: c+inside/2-.08, y0: low+lowRail, y1: high-.07, z: z-.012 };
+            const cellW = (glass.x1-glass.x0)/3;
+            for (const i of [1,2]) {
+                timber(sashColor, glass.x0+i*cellW, (glass.y0+glass.y1)/2, z+.004, .03, glass.y1-glass.y0, .032, 0, .006);
+            }
+            timber(sashColor, c, (glass.y0+glass.y1)/2, z+.004, glass.x1-glass.x0, .03, .032, 0, .006);
+            panes.push(glass);
+        }
+        panes.forEach((glass, i) => {
+            const w = glass.x1-glass.x0, h = glass.y1-glass.y0;
+            const pane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.ShaderMaterial({
+                vertexShader: fireVertex, fragmentShader: frostFragment, transparent: true, depthWrite: false,
+                uniforms: {
+                    size: { value: new THREE.Vector2(w, h) }, panes: { value: new THREE.Vector2(3, 2) },
+                    warmth: frost.warmth, seed: { value: i*3.7+1 },
+                },
+            }));
+            pane.position.set((glass.x0+glass.x1)/2, (glass.y0+glass.y1)/2, glass.z);
+            pane.renderOrder = -.5;
+            scene.add(pane);
+        });
     }
 
     // Preserve the scale of the masonry as it wraps the jambs and lintel.
@@ -392,10 +497,10 @@ export function buildRoom(scene, bulb, candle, texture) {
     }
 
     function tree() {
-        const x = 3.39, z = 1.68;
+        const { x, z } = CHRISTMAS.tree;
         shadow(x, z, 4.7, 4.7);
         tube(wood, x, .5, z, .34, 1);
-        tube(red, x, .045, z, 3.29, .065);
+        tube(red, x, .045, z, 2.5, .05);
         cone(0x091e11, x, 2.44, z, 2.29, 3.78);
         for (let level = 0; level < 21; level++) {
             const y = .65+level*.168, r = 1.42-level*.061;
@@ -434,25 +539,243 @@ export function buildRoom(scene, bulb, candle, texture) {
         ribbon(gold,x,crown,front+.111,.144,.144,.094);
         shine(0xffedbd,x,crown,front+.134,.067);
         bulb(x,crown,front+.174);
-        for (let i = 0; i < 9; i++) {
-            const a = i*.45-1.8, px = x+1.48*sin(a), pz = z+1.55*cos(a);
-            const w = .39+rand()*.31, h = .28+rand()*.62;
-            shadow(px, pz, w*2.35, w*2.35);
+        presentLayout().forEach(({ x: px, z: pz, w, h, yaw, round }, i) => {
+            shadow(px, pz, w*2.1, w*2.1);
             const c = i%2 ? 0xffffff : [0xff4040,cream,0x49bd85][i%3], trim = i%3 ? gold : red;
-            const wrap = i%2 ? gift : paper;
-            const yaw = rand()*.85-.4;
-            wrap(c, px, h/2, pz, w, h, w, 0, yaw);
-            wrap(c, px, h, pz, w+.02, .059, w+.02, 0, yaw);
-            satin(trim, px, h/2+.02, pz, .056, h+.04, w+.025, 0, yaw);
-            satin(trim, px, h/2+.02, pz, w+.025, h+.045, .056, 0, yaw);
-            for (const side of [-1,1]) ribbon(trim, px+side*.08, h+.083, pz, .21, .091, .22, side*.48);
+            if (round) {
+                // A hatbox in brocade with a lid and a band.
+                velvet([0xffb0a8,0xb8f0c8][i%2], px, h/2, pz, w*1.05, h, w*1.05);
+                brass(trim, px, h+.012, pz, w*1.12, .05, w*1.12);
+                satin(trim, px, h*.5, pz, .04, h+.02, w*1.08, 0, yaw);
+            } else {
+                const wrap = i%2 ? gift : paper;
+                wrap(c, px, h/2, pz, w, h, w, 0, yaw);
+                wrap(c, px, h, pz, w+.02, .059, w+.02, 0, yaw);
+                satin(trim, px, h/2+.02, pz, .056, h+.04, w+.025, 0, yaw);
+                satin(trim, px, h/2+.02, pz, w+.025, h+.045, .056, 0, yaw);
+            }
+            const top = h+(round ? .04 : .03);
+            const along = new THREE.Vector2(cos(yaw), -sin(yaw));
+            for (const side of [-1,1]) {
+                ribbon(trim, px+side*.075*along.x, top+.05, pz+side*.075*along.y, .2, .09, .21, side*.5, yaw);
+                // Tails fall from the knot across the lid.
+                satin(trim, px+side*.06*along.y, top+.004, pz-side*.06*along.x+.04, .04, .008, .16, 0, yaw+side*.5);
+            }
+            oval(trim === gold ? 0xd9a441 : 0xb3101a, px, top+.045, pz, .06, .05, .06);
+        });
+    }
+    function poinsettia(x, y, z, s) {
+        brass(0xd8a64a, x, y+.09*s, z, .24*s, .18*s, .24*s);
+        brass(gold, x, y+.18*s, z, .27*s, .025*s, .27*s);
+        tube(0x2a1a12, x, y+.185*s, z, .22*s, .01);
+        for (let i = 0; i < 11; i++) {
+            const a = i*2.4+rand()*.3;
+            leaf(0x2f6a34, x, y+.2*s, z, .26*s, 1, .26*s, .22+rand()*.15, a);
+        }
+        for (let layer = 0; layer < 2; layer++) {
+            for (let i = 0; i < 8; i++) {
+                const a = i*PI/4+layer*.39+rand()*.2;
+                const l = (layer ? .15 : .21)*s*(.85+rand()*.3);
+                leaf(layer ? 0xd0121e : 0xb30d18, x, y+(.22+.025*layer)*s, z, l, 1, l, .3+.25*layer+rand()*.15, a);
+            }
+        }
+        for (let i = 0; i < 6; i++) berry(i%2 ? 0xe2c23a : 0x6a8a2a, x+(rand()-.5)*.04*s, y+.26*s, z+(rand()-.5)*.04*s, .018*s);
+    }
+
+    // A walnut bookcase left of the window: books, a lantern, a picture and
+    // a bowl of baubles, a poinsettia on top and greenery along the cornice.
+    function bookcase() {
+        const x = -6.4, z = .46, w = 1.5, h = 2.35, d = .42;
+        const walnut = 0x7d4c31;
+        shadow(x, z+.15, w+.6, .9);
+        for (const side of [-1,1]) timber(walnut, x+side*(w/2-.02), h/2, z, .045, h, d, 0, .008);
+        timber(0x4a2b1d, x, h/2+.02, z-d/2+.012, w-.06, h-.1, .02, 0, .004);
+        timber(walnut, x, .06, z+.01, w-.04, .12, d-.03, 0, .01);
+        timber(walnut, x, h+.02, z, w+.06, .045, d+.04, 0, .01);
+        timber(0x8c5a3a, x, h+.07, z+.01, w+.14, .06, d+.1, 0, .02);
+        const shelves = [.135, .62, 1.1, 1.58, 2.04];
+        for (const y of shelves) timber(0x86553a, x, y, z+.01, w-.06, .03, d-.04, 0, .006);
+        const spines = [0x7a1b1e,0x1f4a35,0x23324f,0x6b4a2a,0xd8c8a6,0x4c1c2e,0x8a6a2a,0x2d2a26,0x9b3a24];
+        const left = x-w/2+.06, right = x+w/2-.06;
+        // Fill a shelf with upright books; leave room for an ornament.
+        function books(y, from, to, lean = 0) {
+            let px = from;
+            while (px < to) {
+                const t = .028+rand()*.035, bh = .22+rand()*.15, bd = .17+rand()*.07;
+                if (px+t > to) break;
+                const color = spines[Math.floor(rand()*spines.length)];
+                const bz = z-d/2+.03+bd/2;
+                book(color, px+t/2, y+.015+bh/2, bz, t, bh, bd);
+                for (const f of [.13, .87]) {
+                    if (rand() < .7) book(0xd9b25c, px+t/2, y+.015+bh*f, bz+bd/2+.001, t*.92, .007, .004);
+                }
+                px += t+.002;
+            }
+            if (lean) {
+                const t = .035, bh = .3;
+                book(spines[2], px+.08, y+.015+bh/2*cos(lean), z-.02, t, bh, .2, -lean);
+            }
+        }
+        books(shelves[0], left, right-.42);
+        for (let i = 0; i < 3; i++) {
+            book(spines[(i*4)%spines.length], right-.22, shelves[0]+.035+i*.04, z-.02, .36-i*.04, .04, .24-i*.02, 0, .2*i-.2);
+        }
+        books(shelves[1], left+.32, right);
+        lacquer(red, left+.14, shelves[1]+.11, z-.02, .2, .2, .2, 0, .3);
+        lacquer(gold, left+.14, shelves[1]+.11, z-.02, .21, .21, .04, 0, .3);
+        books(shelves[2], left, right-.5, .18);
+        // Bowl of baubles.
+        brass(0xc8a050, right-.24, shelves[2]+.05, z-.03, .3, .07, .3);
+        for (let i = 0; i < 6; i++) {
+            const a = i*PI/3;
+            bauble([red,gold,0x2c6b45][i%3], right-.24+.08*cos(a), shelves[2]+.11, z-.03+.08*sin(a), .085);
+        }
+        bauble(red, right-.24, shelves[2]+.15, z-.03, .09);
+        books(shelves[3], left+.5, right);
+        // Brass candle lantern.
+        const lx = left+.2, ly = shelves[3]+.015;
+        brass(gold, lx, ly+.015, z-.04, .2, .03, .2);
+        for (const sx of [-1,1]) for (const sz of [-1,1]) brass(gold, lx+sx*.085, ly+.15, z-.04+sz*.085, .014, .27, .014);
+        brass(gold, lx, ly+.3, z-.04, .22, .03, .22);
+        cone(0xc89a48, lx, ly+.37, z-.04, .2, .12, .2);
+        wax(cream, lx, ly+.1, z-.04, .07, .13);
+        candle(lx, ly+.165, z-.04);
+        // A small framed winter scene on the top shelf.
+        const art = new THREE.Mesh(new THREE.PlaneGeometry(.3, .38), new THREE.MeshLambertMaterial({ map: texture('dusk') }));
+        art.position.set(x+.36, shelves[4]+.215, z-.1);
+        art.rotation.x = -.12;
+        scene.add(art);
+        lacquer(gold, x+.36, shelves[4]+.215, z-.115, .38, .46, .02, 0, 0, -.12);
+        books(shelves[4], left, x+.12);
+        poinsettia(x-.35, h+.1, z, 1.25);
+        for (let i = 0; i <= 14; i++) greenery(x-w/2+i*w/14, h+.1, z+d/2, i);
+    }
+
+    function nutcracker(x, y, z, jacket, trousers, hat, yaw) {
+        const at = (dx, dy, dz) => [x+dx*cos(yaw)+dz*sin(yaw), y+dy, z-dx*sin(yaw)+dz*cos(yaw)];
+        const skin = 0xf0c7a0;
+        paint(0x1f5a36, ...at(0,.016,0), .16, .032, .16);
+        brass(gold, ...at(0,.034,0), .165, .006, .165);
+        for (const side of [-1,1]) {
+            paint(0x151112, ...at(side*.028,.075,.004), .044, .08, .05);
+            paint(trousers, ...at(side*.026,.16,0), .04, .11, .04);
+        }
+        paint(jacket, ...at(0,.28,0), .11, .15, .1);
+        paint(0x151112, ...at(0,.215,0), .114, .018, .104);
+        lacquer(gold, ...at(0,.215,.052), .022, .02, .006, 0, yaw);
+        for (const dy of [.245,.28,.315]) berry(gold, ...at(0,dy,.05), .014);
+        for (const side of [-1,1]) {
+            berry(gold, ...at(side*.058,.345,0), .04, .016, .04);
+            paint(jacket, ...at(side*.068,.28,.004), .03, .13, .03);
+            berry(skin, ...at(side*.068,.208,.01), .03);
+        }
+        brass(gold, ...at(.068,.26,.03), .008, .2, .008);
+        paint(skin, ...at(0,.39,0), .082, .09, .082);
+        icing(0xffffff, ...at(0,.362,.024), .086, .06, .05);
+        icing(0xffffff, ...at(0,.392,.038), .05, .016, .02);
+        for (const side of [-1,1]) {
+            berry(0x151112, ...at(side*.017,.408,.04), .012);
+            berry(0xe07a74, ...at(side*.026,.393,.036), .018);
+        }
+        berry(skin, ...at(0,.397,.044), .02);
+        paint(hat, ...at(0,.49,0), .088, .13, .088);
+        brass(gold, ...at(0,.43,0), .092, .016, .092);
+        brass(gold, ...at(0,.555,0), .092, .006, .092);
+        icing(0xffffff, ...at(0,.575,0), .035, .045, .035);
+    }
+
+    // The gingerbread house: cookie walls with iced eaves, gumdrops, a door
+    // with candy-cane posts and windows lit from inside.
+    function gingerbread(x, y, z) {
+        const cookie = 0xa5622d, sugar = 0xffffff;
+        icing(sugar, x, y+.008, z, .62, .03, .46);
+        const profile = new THREE.Shape([
+            new THREE.Vector2(-.19, 0), new THREE.Vector2(.19, 0), new THREE.Vector2(.19, .22),
+            new THREE.Vector2(0, .36), new THREE.Vector2(-.19, .22),
+        ]);
+        const plaster = texture('plaster');
+        const house = new THREE.Mesh(new THREE.ExtrudeGeometry(profile, { depth: .3, bevelEnabled: false }),
+            new THREE.MeshPhongMaterial({ color: cookie, bumpMap: plaster, bumpScale: .02, shininess: 10 }));
+        house.position.set(x, y+.02, z-.15);
+        scene.add(house);
+        const pitch = Math.atan2(.14, .19), slope = Math.hypot(.14, .19)+.06;
+        for (const side of [-1,1]) {
+            const cx = x+side*.095, cy = y+.02+.29+.015;
+            lacquer(0x8f4f22, cx, cy, z, slope, .025, .38, -side*pitch);
+            lacquer(sugar, cx-side*.004, cy+.016, z, slope-.03, .014, .36, -side*pitch);
+            for (let i = 0; i < 12; i++) {
+                icing(sugar, x+side*.212, y+.228, z-.17+i*.031, .024, .04+.02*((i*5)%3), .024);
+            }
+            for (let i = 0; i < 4; i++) {
+                berry([0xd2192b,0x2f9a4a,0xf0c43a,0xffffff][(i+side+2)%4], x+side*(.04+i*.042), y+.38-i*.031, z+.19, .03);
+            }
+            // Side windows.
+            glowing(0xffc46a, x+side*.191, y+.13, z-.06, .002, .06, .06);
+            glowing(0xffc46a, x+side*.191, y+.13, z+.07, .002, .06, .06);
+        }
+        for (let i = 0; i < 7; i++) berry([0xd2192b,0x2f9a4a,0xffffff][i%3], x, y+.395, z-.15+i*.05, .032);
+        lacquer(cookie, x+.08, y+.42, z-.05, .05, .1, .05);
+        icing(sugar, x+.08, y+.47, z-.05, .065, .025, .065);
+        // Front: door, posts and two windows with iced frames.
+        lacquer(0x6a3415, x, y+.1, z+.152, .08, .13, .006);
+        for (const side of [-1,1]) {
+            for (let i = 0; i < 5; i++) paint(i%2 ? sugar : 0xd2192b, x+side*.055, y+.03+i*.024, z+.17, .016, .024, .016);
+            glowing(0xffc46a, x+side*.12, y+.14, z+.151, .06, .06, .002);
+            lacquer(sugar, x+side*.12, y+.14, z+.153, .07, .008, .004);
+            lacquer(sugar, x+side*.12, y+.14, z+.153, .008, .07, .004);
+            icing(sugar, x+side*.12, y+.105, z+.16, .08, .014, .02);
+        }
+        icing(sugar, x, y+.215, z+.155, .05, .014, .02);
+        for (let i = 0; i < 9; i++) berry([0xd2192b,0x2f9a4a,0xf0c43a][i%3], x-.2+i*.05, y+.025, z+.2, .026);
+    }
+
+    // A walnut sideboard right of the tree: drawers above panelled doors,
+    // with a tartan runner, the gingerbread house and two nutcrackers.
+    function sideboard() {
+        const x = 7.3, z = .52, w = 2.1, d = .52;
+        const walnut = 0x7d4c31;
+        shadow(x, z+.12, w+.5, .95);
+        for (const sx of [-1,1]) for (const sz of [-1,1]) turned(0x5e3622, x+sx*(w/2-.07), .08, z+sz*(d/2-.06), .07, .16);
+        timber(walnut, x, .18, z, w, .04, d, 0, .01);
+        for (const side of [-1,1]) timber(walnut, x+side*(w/2-.02), .54, z, .045, .74, d, 0, .008);
+        timber(0x4a2b1d, x, .54, z-d/2+.012, w-.06, .74, .02, 0, .004);
+        timber(0x8c5a3a, x, .935, z+.01, w+.1, .045, d+.08, 0, .02);
+        timber(walnut, x, .895, z+.005, w-.02, .04, d, 0, .008);
+        const front = z+d/2;
+        for (let i = 0; i < 3; i++) {
+            const dx = x+(i-1)*(w-.1)/3;
+            timber(0x8a5537, dx, .79, front, (w-.12)/3-.02, .16, .03, 0, .01);
+            studs(gold, dx-.09, .79, front+.022, .028);
+            studs(gold, dx+.09, .79, front+.022, .028);
+            brass(gold, dx, .795, front+.034, .012, .16, .012, PI/2);
+        }
+        timber(walnut, x, .7, front-.005, w-.06, .025, .03, 0, .006);
+        for (const side of [-1,1]) {
+            const dx = x+side*(w-.1)/4;
+            timber(0x8a5537, dx, .44, front, (w-.12)/2-.02, .48, .03, 0, .01);
+            timber(0x94603f, dx, .44, front+.016, (w-.12)/2-.2, .32, .02, 0, .012);
+            timber(0x9d6a47, dx, .44, front+.024, (w-.12)/2-.27, .25, .02, 0, .012);
+            studs(gold, x+side*.07, .5, front+.026, .032);
+        }
+        gift(0xffffff, x, .961, z+.04, w-.5, .006, .34);
+        gift(0xffffff, x, .9, front+.046, w-.5, .12, .004);
+        gingerbread(x, .964, z+.02);
+        nutcracker(x-.72, .964, z+.05, 0xb3121f, 0xf3ead8, 0x151112, .25);
+        nutcracker(x+.72, .964, z+.05, 0x22408a, 0xb3121f, 0xa3101c, -.25);
+        for (let i = 0; i <= 10; i++) {
+            const gx = x-.5+i*.1;
+            if (Math.abs(gx-x) > .34) greenery(gx, 1.0, z-.12, i);
         }
     }
+
     room();
     windowView();
     hearth();
     tree();
     ceilingGarland();
+    bookcase();
+    sideboard();
     batches.forEach(make => make());
-    return { char, steam };
+    boards.build(scene);
+    return { char, steam, frost, reflection, timber: oak };
 }

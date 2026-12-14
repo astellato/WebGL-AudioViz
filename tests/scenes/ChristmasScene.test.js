@@ -109,6 +109,20 @@ it('visits both sides of the room and returns to the opening shot without a cut'
     scene.dispose();
 });
 
+it('drives the train from the analyzer tempo and keeps the snow behind the frost', () => {
+    const scene = room();
+    const music = { getAverage: () => .8, getRelativeTotal: () => .8, getBpm: () => 120 };
+    for (let i = 0; i < 400; i++) scene.update(music, null, .05);
+    expect(scene.train.run.speed).toBeCloseTo(2*Math.PI*CHRISTMAS.train.wheelRadius*2, 2);
+    // A host analyzer without a tempo or overall level still moves it.
+    for (let i = 0; i < 400; i++) scene.update({ getAverage: () => .8 }, null, .05);
+    expect(scene.train.run.speed).toBeCloseTo(2*Math.PI*CHRISTMAS.train.wheelRadius*CHRISTMAS.train.fallbackBpm/60, 2);
+    const order = name => scene.scene.children.filter(o => o.renderOrder === name).length;
+    expect(order(-.75)).toBe(1);
+    expect(order(-.5)).toBe(2);
+    scene.dispose();
+});
+
 afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();

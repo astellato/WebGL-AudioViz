@@ -22,17 +22,100 @@ export const billboardVertex = `
     }
 `;
 
+// A storybook moon: the maria survive only as soft, warm shapes on a
+// glowing cream disc with a brighter rim and a wide halo.
 export const moonFragment = `
     varying vec2 vUv;
     uniform sampler2D lunarMap;
     void main() {
         vec2 p = (vUv-.5)*7.;
         float r = length(p);
-        float edge = 1.-smoothstep(.97,1.03,r);
-        vec3 surface = texture2D(lunarMap,clamp(.5+.492*p,.01,.99)).rgb;
-        float haze = exp(-2.2*max(0.,r-1.))*(1.-smoothstep(2.8,3.5,r));
-        gl_FragColor = vec4(mix(vec3(.44,.62,1.),surface,edge),max(edge,.38*haze));
+        float edge = 1.-smoothstep(.95,1.04,r);
+        vec3 detail = texture2D(lunarMap,clamp(.5+.492*p,.01,.99),1.4).rgb;
+        float shade = smoothstep(.2,.9,dot(detail,vec3(.33)));
+        vec3 surface = mix(vec3(.62,.6,.56),vec3(1.,.97,.88),.2+.8*shade);
+        surface = mix(surface,vec3(1.,.99,.93),.3*smoothstep(.55,1.,r));
+        float haze = exp(-1.7*max(0.,r-1.))*(1.-smoothstep(2.6,3.5,r));
+        vec3 sky = mix(vec3(.44,.6,1.),vec3(.9,.9,.85),.45*exp(-3.*max(0.,r-1.)));
+        gl_FragColor = vec4(mix(sky,surface,edge),max(edge,.46*haze));
         #include <colorspace_fragment>
+    }
+`;
+
+// Frost grows from the corners and lower edge of each pane in feathery
+// fronds, catching a little firelight. Panes are cols x rows cells of the plane.
+export const frostFragment = `
+    varying vec2 vUv;
+    uniform vec2 size, panes;
+    uniform float warmth, seed;
+    float hash(vec2 p) {
+        vec3 q = fract(p.xyx * vec3(.1031,.1030,.0973));
+        q += dot(q, q.yzx + 33.33);
+        return fract((q.x + q.y) * q.z);
+    }
+    float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f*f*(3.-2.*f);
+        return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
+    }
+    float fbm(vec2 p) {
+        float n = 0., a = .5;
+        for (int i = 0; i < 5; i++) {
+            n += a*noise(p);
+            p = mat2(1.6,1.2,-1.2,1.6)*p;
+            a *= .5;
+        }
+        return n;
+    }
+    void main() {
+        vec2 cell = vUv*panes;
+        vec2 f = fract(cell);
+        vec2 pane = size/panes;
+        vec2 world = vUv*size;
+        // Distance in metres to the nearest side of the pane; frost banks up
+        // on the sill and in the corners.
+        vec2 d = min(f,1.-f)*pane;
+        float rim = min(min(d.x,d.y),f.y*pane.y*.7);
+        float corner = 1.-smoothstep(0.,.26,length(d));
+        vec2 q = world*11.+seed*13.+floor(cell)*7.1;
+        float warp = fbm(q*.35);
+        float reach = .018+.05*warp+.16*corner*fbm(q*.6+3.)+.03*(1.-smoothstep(0.,.3,f.y*pane.y));
+        float frost = 1.-smoothstep(reach*.45,reach,rim+.02*(fbm(q*2.7)-.5));
+        // Crystals: fine ridges that branch out from the frost line.
+        float ridge = 1.-abs(2.*fbm(q*vec2(2.3,1.6)+warp*4.)-1.);
+        float fern = pow(ridge,9.)*(1.-smoothstep(reach,reach*2.6,rim));
+        float grain = fbm(q*5.);
+        float density = clamp(frost*(.38+.42*grain)+fern*.5+.025,0.,1.);
+        float glint = step(.988,hash(floor(world*300.)))*max(frost,fern);
+        vec3 color = mix(vec3(.78,.86,.97),vec3(1.,.84,.64),.18+.26*warmth);
+        gl_FragColor = vec4(color+glint*.7,density*.78);
+        #include <colorspace_fragment>
+    }
+`;
+
+// Steam puffs: soft lumpy discs, lit warmly from above, that thin as they grow.
+export const puffVertex = `
+    attribute float size, alpha, seed;
+    varying float vAlpha, vSeed;
+    uniform float height;
+    void main() {
+        vAlpha = alpha;
+        vSeed = seed;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
+        gl_PointSize = max(1., size * height * projectionMatrix[1][1] / (2.*gl_Position.w));
+    }
+`;
+
+export const puffFragment = `
+    varying float vAlpha, vSeed;
+    void main() {
+        vec2 p = gl_PointCoord*2.-1.;
+        float r = length(p), a = atan(p.y,p.x);
+        float lobes = .78+.09*sin(5.*a+6.3*vSeed)+.06*sin(9.*a-11.*vSeed)+.04*sin(14.*a+vSeed*20.);
+        float body = 1.-smoothstep(.3*lobes,lobes,r);
+        float light = clamp(.55-.6*p.y-.25*p.x,0.,1.);
+        vec3 color = mix(vec3(.6,.57,.56),vec3(1.,.96,.9),light);
+        gl_FragColor = vec4(color,body*vAlpha);
     }
 `;
 

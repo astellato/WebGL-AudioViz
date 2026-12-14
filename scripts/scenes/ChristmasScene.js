@@ -8,6 +8,7 @@ import { ThreeVisualizer } from './ThreeVisualizer.js';
 import { CHRISTMAS as settings } from '../config.js';
 import { buildRoom } from './ChristmasRoom.js';
 import { makeMouse } from './HearthMouse.js';
+import { makeTrain } from './ToyTrain.js';
 import {
     fireVertex, fireFragment, candleFragment, glowVertex, glowFragment, lensVertex, lensFragment,
 } from '../shaders/Christmas.js';
@@ -20,10 +21,12 @@ const shots = [
     [.4, 1.65, 5.4, 0, 1.39, 1],
     [-1.4, 2.46, 6.7, -.12, 2.48, 1],
     [-2.84, 2.15, 7.3, -3.1, 2.36, .3],
+    [-4.1, 1.72, 6.1, -6.1, 1.45, .6],
     [-1.86, 1.78, 8.5, -2.52, 2.22, .5],
     [-.72, 2.55, 10.3, 0, 2.1, 1],
-    [1.74, 2.91, 8, 2.86, 2.85, 1.7],
-    [3.4, 1.48, 6.85, 3.2, 1.55, 2],
+    [1.9, 2.91, 8, 3.3, 2.85, 2],
+    [3.7, 1.32, 6.7, 3.75, .75, 2.4],
+    [5.5, 1.5, 5.6, 7.1, 1.05, .6],
     [3.88, 1.15, 8.5, 1.7, 1.94, 1],
 ];
 const path = offset => new THREE.CatmullRomCurve3(
@@ -57,9 +60,13 @@ class ChristmasScene extends ThreeVisualizer {
         this.candlelight = lamp(0xffd284, 1.31, 3.26, 1.29, 3);
         this.leftCandles = lamp(0xffcb76, -1.31, 3.26, 1.29, 3);
         lamp(0x789fff, -3.55, 3.1, .84, 4);
-        this.treeLower = lamp(0xffce88, 3.2, 2.2, 3.7, 5);
-        this.treeUpper = lamp(0xffdd97, 3.61, 3.53, 2.4, 2.8);
+        const tree = settings.tree;
+        this.treeLower = lamp(0xffce88, tree.x-.19, 2.2, tree.z+2.02, 5);
+        this.treeUpper = lamp(0xffdd97, tree.x+.22, 3.53, tree.z+.72, 2.8);
         lamp(0xffc579, -3.6, 2.9, 3.2, 3);
+        // Gingerbread windows and the sideboard beneath them.
+        this.hearthside = lamp(0xffb15c, 7.3, 1.45, 1.25, 1.6);
+        this.hearthside.distance = 3.6;
         this.bulbs = [];
         this.candles = [];
         this.textures = [];
@@ -82,7 +89,7 @@ class ChristmasScene extends ThreeVisualizer {
             // A beat climbs the tree, circles the wreath and runs along the mantel.
             const path = y > 4.5 ? (x+9)/18 : x > 2 || z > 1.75 ? (y-.4)/4.2 :
                 y > 2.7 && x > -2 ? .5+Math.atan2(x,3.57-y)/(2*Math.PI) :
-                x < -2 ? (x+5)/3 : (x+2)/4;
+                x < -2 ? Math.max(0, (x+5)/3) : (x+2)/4;
             this.bulbs.push({ x, y, z, path });
         },
             (x,y,z) => {
@@ -95,6 +102,7 @@ class ChristmasScene extends ThreeVisualizer {
                 this.candles.push(flame);
             }, texture);
         this.updateMouse = makeMouse(this.scene,texture('fur'));
+        this.train = makeTrain(this.scene, this.room);
 
         // Flames behind, between and licking over the logs.
         for (const [layer,z,h,w] of [[0,.71,1.38,1.78],[.5,1.11,1.12,1.58],[1,1.335,.69,1.52]]) {
@@ -121,22 +129,29 @@ class ChristmasScene extends ThreeVisualizer {
         this.scene.add(lens);
     }
 
+    // Two layers of glows: the snow outside goes behind the frosted panes,
+    // everything else (bulbs, flames, sparks, train lamps) in front of them.
     makeLights() {
-        const count = this.bulbs.length + this.candles.length + this.snow.length + 3*this.sparks.length;
-        const geometry = new THREE.BufferGeometry();
-        for (const name of ['position','size','tint']) {
-            const width = name === 'size' ? 1 : 3;
-            geometry.setAttribute(name, new THREE.BufferAttribute(new Float32Array(count*width), width)
-                .setUsage(THREE.DynamicDrawUsage));
-        }
-        this.lights = geometry.attributes;
+        const count = this.bulbs.length + this.candles.length + 3*this.sparks.length + this.train.lamps.length;
         this.height = { value: 1 };
-        const points = new THREE.Points(geometry, new THREE.ShaderMaterial({
-            uniforms: { height: this.height }, vertexShader: glowVertex, fragmentShader: glowFragment,
-            transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-        }));
-        points.frustumCulled = false;
-        this.scene.add(points);
+        const layer = (size, renderOrder) => {
+            const geometry = new THREE.BufferGeometry();
+            for (const name of ['position','size','tint']) {
+                const width = name === 'size' ? 1 : 3;
+                geometry.setAttribute(name, new THREE.BufferAttribute(new Float32Array(size*width), width)
+                    .setUsage(THREE.DynamicDrawUsage));
+            }
+            const points = new THREE.Points(geometry, new THREE.ShaderMaterial({
+                uniforms: { height: this.height }, vertexShader: glowVertex, fragmentShader: glowFragment,
+                transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+            }));
+            points.frustumCulled = false;
+            points.renderOrder = renderOrder;
+            this.scene.add(points);
+            return geometry.attributes;
+        };
+        this.lights = layer(count, 0);
+        this.snowLights = layer(this.snow.length, -.75);
     }
 
     sweep(path) {
@@ -145,11 +160,11 @@ class ChristmasScene extends ThreeVisualizer {
     }
 
     updateLights(mid, high) {
-        const { position, tint, size } = this.lights;
         const t = this.time;
         const palette = this.variants[this._variantIndex].bulbs;
-        let i = 0;
+        let target = this.lights, i = 0;
         const glow = (x,y,z,diameter,color,level) => {
+            const { position, tint, size } = target;
             position.setXYZ(i,x,y,z);
             size.setX(i,diameter);
             tint.setXYZ(i, (color >> 16)*level/255, ((color >> 8)&255)*level/255, (color&255)*level/255);
@@ -166,6 +181,10 @@ class ChristmasScene extends ThreeVisualizer {
             const { x, y, z } = c.position;
             glow(x,y+.055,z+.02,.52+.48*mid,0xff9326,.28+mid*.5);
         }
+        for (const lamp of this.train.lamps) {
+            const { x, y, z } = lamp.position;
+            glow(x,y,z,lamp.size*(1+.3*mid),lamp.color,.75+.4*mid);
+        }
         for (const s of this.sparks) {
             if (s.age >= 1) continue;
             for (let j = 0; j < 3; j++) {
@@ -174,14 +193,18 @@ class ChristmasScene extends ThreeVisualizer {
                 glow(x, .58+a*s.rise, 1.36, .195-.04*j, 0xff8b20, 1.65*(1-a)/(j+1));
             }
         }
+        // Hide unused spark slots.
+        while (i < target.size.count) glow(0,-2,0,0,0,0);
+        target = this.snowLights;
+        i = 0;
         for (const s of this.snow) {
             const y = 6-(s.y+this.drift*s.speed)%6;
             // Negative diameter selects a soft snow disc instead of a bulb halo.
             glow(s.x+.18*Math.sin(t*.6+s.y),y,s.z,-.048-.022*high,0xc0eaff,.36+.56*high);
         }
-        // Hide unused spark slots.
-        while (i < size.count) glow(0,-2,0,0,0,0);
-        position.needsUpdate = tint.needsUpdate = size.needsUpdate = true;
+        for (const layer of [this.lights, this.snowLights]) {
+            layer.position.needsUpdate = layer.tint.needsUpdate = layer.size.needsUpdate = true;
+        }
         this.height.value = this.renderer.domElement.height;
     }
 
@@ -212,6 +235,11 @@ class ChristmasScene extends ThreeVisualizer {
         this.firelight.intensity = 1.45+6.6*bass+flicker;
         this.coals.intensity = 1.28+3.1*bass-flicker;
         this.room.char.emissiveIntensity = .35+1.6*bass+.14*flicker;
+        this.room.frost.warmth.value = Math.min(1, .3+.9*bass+.05*flicker);
+        this.hearthside.intensity = 1.2+.9*mid+.08*Math.sin(this.time*3.1);
+        this.train.update({
+            bpm: audio.getBpm?.() ?? 0, loudness: audio.getRelativeTotal?.() ?? (bass+mid+high)/3, bass, vocal: mid,
+        }, dt, this.renderer.domElement.height);
         const { warmth, age } = this.room.steam;
         warmth.value += (audio.getAverage(3)**2-warmth.value)*(1-Math.exp(-dt/settings.steamResponse));
         age.value += dt*(1.55+2.35*warmth.value);
