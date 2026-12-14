@@ -14,7 +14,7 @@ export const FFT_SIZE = 2048;
 export const AUDIO_LEVELS = 6;
 
 export const CHRISTMAS = {
-    tourSeconds: 100,
+    tourSeconds: 118,
     attackSeconds: [.065, .105, .055],
     releaseSeconds: [.21, .32, .19],
     sweepSeconds: 1.65,
@@ -24,6 +24,22 @@ export const CHRISTMAS = {
     mouse: {
         restSeconds: 32, firstRest: 6, strength: .72, loudness: .68,
         speed: 2.85, boundLength: .53, turnSeconds: .19, sniffSeconds: 5.3,
+    },
+    // The tree stands in the middle of the toy train's oval, which clears the
+    // hearth on the left and the wainscot behind.
+    tree: { x: 3.85, z: 1.98 },
+    train: {
+        radii: [1.76, 1.6],         // track oval, metres along x and z
+        wheelRadius: .041,          // the drivers turn once per beat at cruising speed
+        fallbackBpm: 112,           // until (or if) the host's analyzer reports a tempo
+        idleSpeed: .07,             // metres per second in silence
+        presenceSeconds: 1.6,       // how slowly the train notices music starting or stopping
+        speedSeconds: .6,           // how quickly the speed eases toward its target
+        surge: 1.1,                 // extra metres per second per unit of sudden bass
+        bassFloorSeconds: .6,       // the slow bass level a surge is measured against
+        puffsPerSecond: 3.4,        // steam at full vocal-range level
+        idlePuffsPerSecond: .25,
+        puffSeconds: 2.1,
     },
     snowCount: 650,
     variants: [
