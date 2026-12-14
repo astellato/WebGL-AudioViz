@@ -782,8 +782,10 @@ export function buildRoom(scene, bulb, candle, texture) {
         shade(0, x, y-.06, .002, w+.7, h+.6, 1);
         const canvas = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.ShaderMaterial({
             vertexShader: fireVertex, fragmentShader: paintingFragment,
-            uniforms: { aspect: { value: w/h }, ...picture },
+            uniforms: { aspect: { value: w/h }, canvasMap: { value: null }, useMap: { value: 0 }, ...picture },
         }));
+        const uniforms = canvas.material.uniforms;
+        uniforms.canvasMap.value = texture('painting', false, () => uniforms.useMap.value = 1);
         canvas.name = 'painting';
         canvas.position.set(x, y, z+.012);
         scene.add(canvas);

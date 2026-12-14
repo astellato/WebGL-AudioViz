@@ -153,6 +153,19 @@ it('loads its surfaces from the public folder unless a host supplies the URLs', 
     expect(urls.every(url => url.startsWith('data:image/webp;'))).toBe(true);
     host.dispose();
 
+    // A host without the optional painting image keeps the painted shader.
+    load.mockClear();
+    const bare = christmasDefinition.create({
+        renderer: { domElement: { height: 720 }, render() {} }, width: 1280, height: 720,
+        tuning: { textureUrl: name => {
+            if (name === 'painting') throw new Error('not shipped');
+            return `data:image/webp;${name}`;
+        } },
+    });
+    bare.activate();
+    expect(bare.scene.getObjectByName('painting').material.uniforms.useMap.value).toBe(0);
+    bare.dispose();
+
     load.mockClear();
     const web = room();
     expect(load.mock.calls.map(([url]) => url)).toContain(`${import.meta.env.BASE_URL}christmas/brick.webp`);

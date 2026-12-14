@@ -71,9 +71,19 @@ class ChristmasScene extends ThreeVisualizer {
         this.candles = [];
         this.textures = [];
         const loader = new THREE.TextureLoader();
-        const texture = (name, data = false) => {
-            const map = typeof document === 'undefined' ? new THREE.Texture() :
-                loader.load(this.tuning.textureUrl(name));
+        // An optional surface (one passing onLoad) may be missing on a host:
+        // the scene then keeps its fallback until onLoad says the image arrived.
+        const texture = (name, data = false, onLoad) => {
+            let url = null;
+            if (typeof document !== 'undefined') {
+                try {
+                    url = this.tuning.textureUrl(name);
+                } catch (error) {
+                    if (!onLoad) throw error;
+                }
+            }
+            const map = !url ? new THREE.Texture() :
+                onLoad ? loader.load(url, onLoad, undefined, () => {}) : loader.load(url);
             if (!data) map.colorSpace = THREE.SRGBColorSpace;
             map.wrapS = map.wrapT = THREE.RepeatWrapping;
             map.anisotropy = 4;
@@ -281,6 +291,7 @@ class ChristmasScene extends ThreeVisualizer {
 
 // What a host may adjust through `context.tuning` (see ThreeVisualizer).
 // textureUrl maps a surface name (e.g. 'brick') to the URL its WebP loads from.
+// 'painting' is optional: without it the painting is drawn by a shader.
 // The web app serves them from public/christmas/; a host that cannot use those
 // URLs as WebGL textures (the TV's file: page) supplies data: URLs instead.
 const tuning = {

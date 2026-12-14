@@ -18,6 +18,8 @@ tartan, rug, brocade, cranberry, spruce-knit, paper and dusk: procedurally drawn
 monograms: A, C, M and P rendered with DejaVu Serif Bold and a thread pattern.
 fur: procedural layers of fine, swept guard hairs and undercoat.
 plaster: procedural limewash with mottling, trowel strokes and fine grain.
+painting: a snowy cottage at dusk, generated for this scene with an image model
+(Google Gemini image generation).
 
 Moon: NASA's Scientific Visualization Studio, CGI Moon Kit, LROC color map
 (NASA/GSFC/Arizona State University), projected and shaded for the window.
