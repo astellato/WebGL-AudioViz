@@ -93,12 +93,14 @@ export const frostFragment = `
     }
 `;
 
-// An oil painting of a snowy cottage at dusk, drawn in the shader so a host
-// needs no extra texture. Brush strokes break every edge; the canvas weave
-// and varnish show under the picture lamp, and the windows answer the music.
+// An oil painting of a snowy cottage at dusk. The canvas image is used when
+// the host supplies it; otherwise the shader paints a simpler version. Either
+// way the picture lamp lights it, the weave shows through, and warm
+// lamplight in the scene answers the music.
 export const paintingFragment = `
     varying vec2 vUv;
-    uniform float aspect, lamp, glow;
+    uniform float aspect, lamp, glow, useMap;
+    uniform sampler2D canvasMap;
     float hash(vec2 p) {
         vec3 q = fract(p.xyx * vec3(.1031,.1030,.0973));
         q += dot(q, q.yzx + 33.33);
@@ -128,7 +130,20 @@ export const paintingFragment = `
         float body = min(1.,step(abs(q.x),width)+step(abs(q.x),.03)*step(q.y,.08));
         return vec2(body,body*smoothstep(.3,.05,tier)*step(.08,q.y));
     }
+    float lighting() {
+        return .16+lamp*(.2+.32*smoothstep(.0,1.,vUv.y))*(1.-.4*pow(abs(vUv.x-.5)*2.,2.));
+    }
     void main() {
+        float weave = .5+.25*(sin(vUv.x*aspect*900.)+sin(vUv.y*900.));
+        if (useMap > .5) {
+            vec3 image = texture2D(canvasMap,vUv).rgb;
+            float luma = dot(image,vec3(.3,.59,.11));
+            float warm = smoothstep(.1,.35,image.r-image.b)*smoothstep(.15,.6,luma);
+            image *= .96+.06*weave;
+            gl_FragColor = vec4(image*(lighting()*1.15+warm*glow*1.2),1.);
+            #include <colorspace_fragment>
+            return;
+        }
         vec2 p = vec2(vUv.x*aspect, vUv.y);
         // Brush strokes: jitter the coordinates along short diagonal dabs.
         vec2 dab = vec2(fbm(p*vec2(40.,14.)),fbm(p*vec2(14.,40.)+7.))-.5;
@@ -187,13 +202,11 @@ export const paintingFragment = `
         color = mix(color,vec3(.74,.7,.76),.45*smoothstep(.01,-.01,path)*step(b.y,mid-.05));
 
         color *= .94+.12*stroke;
-        float weave = .5+.25*(sin(vUv.x*aspect*900.)+sin(vUv.y*900.));
         color *= .95+.07*weave;
         color = mix(color,color*vec3(1.,.9,.7),.25);
         // The palette above is in display colours; light it in linear space.
         color = pow(color,vec3(2.2));
-        float light = .16+lamp*(.2+.32*smoothstep(.0,1.,vUv.y))*(1.-.4*pow(abs(vUv.x-.5)*2.,2.));
-        gl_FragColor = vec4(color*light+lit*lit*window*.25*glow,1.);
+        gl_FragColor = vec4(color*lighting()+lit*lit*window*.25*glow,1.);
         #include <colorspace_fragment>
     }
 `;
