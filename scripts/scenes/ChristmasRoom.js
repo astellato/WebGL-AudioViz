@@ -8,7 +8,8 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { CHRISTMAS } from '../config.js';
 import { PartKit, boardGeometry } from './ChristmasParts.js';
 import {
-    billboardVertex, fireVertex, moonFragment, frostFragment, shadowVertex, shadowFragment, steamFragment,
+    billboardVertex, fireVertex, moonFragment, frostFragment, paintingFragment, shadowVertex, shadowFragment,
+    steamFragment,
 } from '../shaders/Christmas.js';
 
 const red = 0xa00918, gold = 0xf4c879, cream = 0xffedc4;
@@ -213,7 +214,13 @@ export function buildRoom(scene, bulb, candle, texture) {
         shininess: 45, specular: 0x6a6a6a,
     }));
     const glowing = batch(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    // Gold leaf: the reflection is tinted by the gilt rather than added over it.
+    const gilt = batch(new THREE.BoxGeometry(), new THREE.MeshPhongMaterial({
+        envMap: reflection, combine: THREE.MultiplyOperation, reflectivity: .45,
+        shininess: 55, specular: 0xb58a3c,
+    }));
     const frost = { warmth: { value: 0 } };
+    const picture = { lamp: { value: 1 }, glow: { value: 0 } };
     const steam = { age: { value: 0 }, warmth: { value: 0 } };
     function shadow(x, z, w, d) {
         shade(0, x, .052, z, w, d, 1, 0, 0, -PI/2);
@@ -768,6 +775,45 @@ export function buildRoom(scene, bulb, candle, texture) {
         }
     }
 
+    // A gilt-framed winter landscape over the sideboard, lit by a brass
+    // picture lamp, with a sprig of holly tied at the top.
+    function painting(x, y) {
+        const w = 1.44, h = .96, z = .03;
+        shade(0, x, y-.06, .002, w+.7, h+.6, 1);
+        const canvas = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.ShaderMaterial({
+            vertexShader: fireVertex, fragmentShader: paintingFragment,
+            uniforms: { aspect: { value: w/h }, ...picture },
+        }));
+        canvas.name = 'painting';
+        canvas.position.set(x, y, z+.012);
+        scene.add(canvas);
+        // Linen slip, a deep cove and a beaded outer edge, mitred by overlap.
+        for (const [inset, width, depth, color, mould] of [
+            [.025, .05, .03, 0xcbbd9c, lacquer], [.1, .11, .055, 0x9a6a22, gilt],
+            [.165, .03, .075, 0xd4a03e, gilt], [.18, .025, .06, 0x5e3a14, gilt],
+        ]) {
+            const ow = w+2*inset, oh = h+2*inset;
+            for (const side of [-1,1]) {
+                mould(color, x, y+side*(oh/2-width/2), z+depth/2-.01, ow, width, depth);
+                mould(color, x+side*(ow/2-width/2), y, z+depth/2-.01, width, oh, depth);
+            }
+        }
+        for (const sx of [-1,1]) for (const sy of [-1,1]) {
+            studs(0xd8a848, x+sx*(w/2+.1), y+sy*(h/2+.1), z+.06, .06, .06, .03);
+        }
+        // Picture lamp: wall plate, arm and a hood glowing on its underside.
+        brass(gold, x, y+h/2+.32, -.005, .1, .03, .1, 0, 0, PI/2);
+        brass(gold, x, y+h/2+.3, .1, .014, .22, .014, 0, 0, PI/2);
+        brass(gold, x, y+h/2+.27, .2, .06, .7, .06, PI/2);
+        glowing(0xffdca0, x, y+h/2+.245, .2, .64, .004, .03);
+        bow(x, y+h/2+.17, z+.09, .32);
+        for (let i = 0; i < 9; i++) {
+            const a = (i-4)*.32;
+            leaf(i%3 ? 0x24562d : 0x31683a, x, y+h/2+.17, z+.08, .17, 1, .17, PI/2+a, 0, PI/2);
+        }
+        for (let i = 0; i < 5; i++) berry(0xc4101c, x+(i-2)*.028, y+h/2+.24+.012*(i%2), z+.13, .03);
+    }
+
     room();
     windowView();
     hearth();
@@ -775,7 +821,8 @@ export function buildRoom(scene, bulb, candle, texture) {
     ceilingGarland();
     bookcase();
     sideboard();
+    painting(7.3, 2.36);
     batches.forEach(make => make());
     boards.build(scene);
-    return { char, steam, frost, reflection, timber: oak };
+    return { char, steam, frost, picture, reflection, timber: oak };
 }

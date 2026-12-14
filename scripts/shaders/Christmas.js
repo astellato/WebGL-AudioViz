@@ -93,6 +93,111 @@ export const frostFragment = `
     }
 `;
 
+// An oil painting of a snowy cottage at dusk, drawn in the shader so a host
+// needs no extra texture. Brush strokes break every edge; the canvas weave
+// and varnish show under the picture lamp, and the windows answer the music.
+export const paintingFragment = `
+    varying vec2 vUv;
+    uniform float aspect, lamp, glow;
+    float hash(vec2 p) {
+        vec3 q = fract(p.xyx * vec3(.1031,.1030,.0973));
+        q += dot(q, q.yzx + 33.33);
+        return fract((q.x + q.y) * q.z);
+    }
+    float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f*f*(3.-2.*f);
+        return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
+    }
+    float fbm(vec2 p) {
+        float n = 0., a = .5;
+        for (int i = 0; i < 4; i++) {
+            n += a*noise(p);
+            p = mat2(1.6,1.2,-1.2,1.6)*p;
+            a *= .5;
+        }
+        return n;
+    }
+    // A fir of tiered, drooping boughs.
+    // Returns coverage and how much snow lies on that part of the bough.
+    vec2 fir(vec2 p, vec2 base, float h) {
+        vec2 q = (p-base)/h;
+        if (q.y < 0. || q.y > 1.) return vec2(0.);
+        float tier = fract(q.y*4.2);
+        float width = (1.-q.y)*.36*(.55+.45*tier);
+        float body = min(1.,step(abs(q.x),width)+step(abs(q.x),.03)*step(q.y,.08));
+        return vec2(body,body*smoothstep(.3,.05,tier)*step(.08,q.y));
+    }
+    void main() {
+        vec2 p = vec2(vUv.x*aspect, vUv.y);
+        // Brush strokes: jitter the coordinates along short diagonal dabs.
+        vec2 dab = vec2(fbm(p*vec2(40.,14.)),fbm(p*vec2(14.,40.)+7.))-.5;
+        vec2 b = p+dab*.012;
+        float turn = 6.28*noise(p*9.);
+        vec2 along = vec2(cos(turn),sin(turn));
+        float stroke = fbm(vec2(dot(b,along)*70.,dot(b,vec2(-along.y,along.x))*18.));
+
+        vec3 color = mix(vec3(.98,.72,.5),vec3(.13,.18,.38),smoothstep(.38,1.,b.y));
+        color = mix(color,vec3(.95,.55,.45),.35*smoothstep(.62,.38,b.y)*smoothstep(.2,.42,b.y));
+        color += vec3(.12,.09,.12)*smoothstep(.55,.75,fbm(vec2(b.x*3.,b.y*14.)))*smoothstep(.5,.8,b.y);
+        float moon = length(b-vec2(aspect*.78,.8));
+        color = mix(color,vec3(1.,.96,.84),smoothstep(.052,.045,moon));
+        color += vec3(.3,.28,.24)*exp(-moon*14.)*.5;
+        color += step(.996,hash(floor(b*160.)))*smoothstep(.55,.8,b.y)*.6;
+
+        float far = .47+.05*sin(b.x*3.1)+.04*fbm(vec2(b.x*4.,1.));
+        color = mix(color,mix(vec3(.5,.55,.78),vec3(.72,.74,.9),smoothstep(far-.08,far,b.y)),step(b.y,far));
+        for (int i = 0; i < 9; i++) {
+            float x = .1+float(i)*.17*aspect/1.4+.04*sin(float(i)*7.);
+            vec2 t = fir(b,vec2(x,far-.04),.12+.05*fract(float(i)*.37));
+            color = mix(color,mix(vec3(.22,.28,.42),vec3(.6,.64,.82),t.y),t.x);
+        }
+        float mid = .33+.06*sin(b.x*2.2+1.)+.02*fbm(vec2(b.x*6.,3.));
+        vec3 drift = mix(vec3(.62,.68,.86),vec3(.95,.93,.97),smoothstep(mid-.12,mid,b.y));
+        color = mix(color,drift,step(b.y,mid));
+
+        // The cottage, its snowy roof, lit windows and chimney smoke.
+        vec2 c = (b-vec2(aspect*.42,mid-.05))/1.7;
+        float walls = step(abs(c.x),.11)*step(0.,c.y)*step(c.y,.1);
+        float roof = step(.1,c.y)*step(c.y,.19)*step(abs(c.x),.14-(c.y-.1)*1.5);
+        float chimney = step(abs(c.x-.06),.014)*step(.12,c.y)*step(c.y,.2);
+        color = mix(color,vec3(.5,.17,.12)*(.8+.3*stroke),walls);
+        color = mix(color,vec3(.35,.15,.12),chimney);
+        color = mix(color,vec3(.96,.95,1.)*(.86+.14*stroke),roof);
+        vec2 w = vec2(abs(c.x)-.06,c.y-.05);
+        float window = step(abs(w.x),.022)*step(abs(w.y),.024);
+        float door = step(abs(c.x),.018)*step(c.y,.065)*step(0.,c.y);
+        vec3 lit = vec3(1.,.78,.36)*(.85+.5*glow);
+        color = mix(color,lit,window);
+        color = mix(color,vec3(.3,.13,.08),door);
+        color += lit*.25*exp(-length(c-vec2(0.,.04))*14.)*(1.-roof);
+        vec2 s = c-vec2(.06+.03*sin(c.y*30.),.2);
+        color = mix(color,vec3(.78,.76,.8),.4*smoothstep(.03,0.,abs(s.x)-.012*s.y*8.)*step(0.,s.y)*smoothstep(.22,.02,s.y));
+        for (int i = 0; i < 4; i++) {
+            float x = aspect*(.12+float(i)*.11)+(i > 1 ? aspect*.38 : 0.);
+            vec2 t = fir(b,vec2(x,mid-.07-.02*float(i%2)),.24+.04*float(i));
+            color = mix(color,mix(vec3(.06,.2,.15)*(.8+.4*stroke),vec3(.9,.92,.98),.8*t.y),t.x);
+        }
+        // Foreground snow with a path winding up to the door.
+        float ground = .2+.03*sin(b.x*4.);
+        vec3 snow = mix(vec3(.66,.72,.9),vec3(.97,.95,.96),smoothstep(0.,ground,b.y)*.7+.3*stroke);
+        color = mix(color,snow,step(b.y,ground));
+        float down = max(0.,mid-.05-b.y);
+        float path = abs(b.x-aspect*.42-.25*down*down*8.)-(.03+.9*down);
+        color = mix(color,vec3(.74,.7,.76),.45*smoothstep(.01,-.01,path)*step(b.y,mid-.05));
+
+        color *= .94+.12*stroke;
+        float weave = .5+.25*(sin(vUv.x*aspect*900.)+sin(vUv.y*900.));
+        color *= .95+.07*weave;
+        color = mix(color,color*vec3(1.,.9,.7),.25);
+        // The palette above is in display colours; light it in linear space.
+        color = pow(color,vec3(2.2));
+        float light = .16+lamp*(.2+.32*smoothstep(.0,1.,vUv.y))*(1.-.4*pow(abs(vUv.x-.5)*2.,2.));
+        gl_FragColor = vec4(color*light+lit*lit*window*.25*glow,1.);
+        #include <colorspace_fragment>
+    }
+`;
+
 // Steam puffs: soft lumpy discs, lit warmly from above, that thin as they grow.
 export const puffVertex = `
     attribute float size, alpha, seed;
