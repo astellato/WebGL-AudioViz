@@ -123,6 +123,18 @@ it('drives the train from the analyzer tempo and keeps the snow behind the frost
     scene.dispose();
 });
 
+it('hangs a painting over the sideboard whose cottage windows follow the vocal range', () => {
+    const scene = room();
+    const painting = scene.scene.getObjectByName('painting');
+    expect(painting.position.x).toBeGreaterThan(6);
+    expect(painting.position.y).toBeGreaterThan(1.8);
+    scene.update(audio(2), null, .05);
+    expect(painting.material.uniforms.glow.value).toBeGreaterThan(0);
+    scene.update(audio(-1), null, 5);
+    expect(painting.material.uniforms.glow.value).toBeLessThan(.01);
+    scene.dispose();
+});
+
 afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();

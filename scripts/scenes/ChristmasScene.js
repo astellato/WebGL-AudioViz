@@ -26,7 +26,7 @@ const shots = [
     [-.72, 2.55, 10.3, 0, 2.1, 1],
     [1.9, 2.91, 8, 3.3, 2.85, 2],
     [3.7, 1.32, 6.7, 3.75, .75, 2.4],
-    [5.5, 1.5, 5.6, 7.1, 1.05, .6],
+    [5.5, 1.6, 5.6, 7.1, 1.55, .6],
     [3.88, 1.15, 8.5, 1.7, 1.94, 1],
 ];
 const path = offset => new THREE.CatmullRomCurve3(
@@ -65,7 +65,7 @@ class ChristmasScene extends ThreeVisualizer {
         this.treeUpper = lamp(0xffdd97, tree.x+.22, 3.53, tree.z+.72, 2.8);
         lamp(0xffc579, -3.6, 2.9, 3.2, 3);
         // Gingerbread windows and the sideboard beneath them.
-        this.hearthside = lamp(0xffb15c, 7.3, 1.45, 1.25, 1.6);
+        this.hearthside = lamp(0xffb15c, 7.3, 1.2, 1.1, 1.6);
         this.hearthside.distance = 3.6;
         this.bulbs = [];
         this.candles = [];
@@ -237,6 +237,7 @@ class ChristmasScene extends ThreeVisualizer {
         this.room.char.emissiveIntensity = .35+1.6*bass+.14*flicker;
         this.room.frost.warmth.value = Math.min(1, .3+.9*bass+.05*flicker);
         this.hearthside.intensity = 1.2+.9*mid+.08*Math.sin(this.time*3.1);
+        this.room.picture.glow.value = mid;
         this.train.update({
             bpm: audio.getBpm?.() ?? 0, loudness: audio.getRelativeTotal?.() ?? (bass+mid+high)/3, bass, vocal: mid,
         }, dt, this.renderer.domElement.height);
