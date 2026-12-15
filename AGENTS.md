@@ -67,6 +67,7 @@ scripts/
   config.js           read-only tuning constants
   Utils.js            small shared helpers (clamp, hasWebGL2, ...)
   PostProcessHandler.js / StableAfterimagePass.js   render post-processing
+  OutputFusion.js     OutputPass's work done inside the pass before it
   SlidingAverage.js   rolling average used by the analyzer
 tests/                Vitest specs; mirrors the scripts/ tree
 tools/                build plugins, the offline audio harness and the scene bench
@@ -237,6 +238,12 @@ installs it from a git tag and imports scenes by subpath, e.g.
   optimisation diffs to "identical" and anything else is counted pixel by pixel.
 - Compare against the commit the branch starts from (`--base HEAD` before you
   commit, or the merge base after), not a local `main` that may be stale.
+- **An OutputPass is a whole full screen pass** for an sRGB conversion. Where
+  the pass before it works one pixel at a time, let that pass convert
+  (`OutputFusion.js`, through the handler's `addFilmGrainOutputPass` and
+  `addUnrealBloomOutputPass`). Not a pass that samples between pixels (FXAA,
+  a chromatic split, an upscale): it would blend before converting instead of
+  after, which brightens fringes measurably.
 - The bench needs Playwright (from the project, else the npx cache: run
   `npx playwright --version` once) and a GPU-backed Chrome: if it reports
   SwiftShader, its times mean nothing. Other work on the GPU skews them, which

@@ -56,3 +56,13 @@ describe('Blob tuning', () => {
         expect(() => create({ sensitivity: 0.5 })).toThrow(/unknown tuning "sensitivity"/);
     });
 });
+
+describe('Blob post-processing', () => {
+    it('ends with the film grain, which also does the output conversion: no OutputPass', () => {
+        const scene = create();
+        const passes = scene.postProcess.composer.passes;
+        expect(passes.at(-1)).toBe(scene.postProcess.filmPass);
+        expect(passes.some((pass) => pass.isOutputPass)).toBe(false);
+        expect(scene.postProcess.filmPass.material.fragmentShader).toContain('#include <colorspace_fragment>');
+    });
+});
