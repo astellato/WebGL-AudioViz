@@ -8,6 +8,11 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { CHRISTMAS } from '../config.js';
 import { PartKit, boardGeometry } from './ChristmasParts.js';
 import {
+    bowGeometry, caneGeometry, caneStripes, embroideredNames, fairIsleGlaze, laceDoily,
+    heartGeometry, starCutGeometry, gingerbreadGeometry, crayonDrawing, candlestickGeometry,
+    softGeometry, softSurface, polarBear, cottonWeave,
+} from './ChristmasTrimmings.js';
+import {
     billboardVertex, fireVertex, moonFragment, frostFragment, paintingFragment, shadowVertex, shadowFragment,
     steamFragment,
 } from '../shaders/Christmas.js';
@@ -16,27 +21,48 @@ const red = 0xa00918, gold = 0xf4c879, cream = 0xffedc4;
 const wood = 0x633222, dark = 0x321920;
 const { sin, cos, PI } = Math;
 
-// Presents stand well apart: small ones tucked under the boughs inside the
-// train's oval, larger ones outside it. Angles run from the front (+z).
+// Larger presents stand outside the train's oval; inside it a crowd of all
+// sizes fills the floor around the trunk, low enough (bows included) to stay
+// under the lowest boughs and clear of the cars. Angles run from the front (+z).
+// A present's bow is lidBowScale times the unit lid bow (smaller on a small box);
+// bowRise is how far its lid and the bow's loops rise above the box.
+export const lidBowScale = .45;
+export const bowRise = .215;
 export function presentLayout(tree = CHRISTMAS.tree, [a, b] = CHRISTMAS.train.radii) {
     let seed = 11;
     const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-    const spots = [[-1.3,.64],[-.66,.66],[0,.68],[.62,.66],[1.22,.64],[1.85,.62],
-        [-.62,1.36],[.12,1.42],[.85,1.34],[1.5,1.27]];
-    return spots.map(([angle, k], i) => {
-        const inner = k < 1;
-        return {
+    const placed = [];
+    const fits = p => placed.every(q => Math.hypot(p.x-q.x, p.z-q.z) > (p.w+q.w)*Math.SQRT1_2+.05);
+    for (const [angle, k] of [[-.62,1.36],[.12,1.42],[.85,1.34],[1.5,1.27]]) {
+        placed.push({
             x: tree.x+k*a*sin(angle), z: tree.z+k*b*cos(angle),
-            w: inner ? .28+rand()*.12 : .34+rand()*.18,
-            h: inner ? .2+rand()*.2 : .28+rand()*.36,
-            yaw: rand()*.8-.4, round: i === 3 || i === 8,
+            w: .34+rand()*.18, h: .28+rand()*.36, yaw: rand()*.8-.4, round: placed.length === 2,
+        });
+    }
+    const highest = tree.boughs-bowRise-.02;
+    for (let tries = 0; placed.length < 30 && tries < 5000; tries++) {
+        const size = rand();
+        const w = .13+.31*size**1.5;
+        const reach = w*Math.SQRT1_2;
+        // Favour the outer, visible part of the floor.
+        const angle = rand()*2*PI, k = .25+.65*Math.sqrt(rand());
+        const p = {
+            x: tree.x+k*a*sin(angle), z: tree.z+k*b*cos(angle), w,
+            h: Math.min(highest, .07+w*.65+rand()*.13), yaw: rand()*1.6-.8, round: rand() < .16,
         };
-    });
+        const inside = [[1,0],[-1,0],[0,1],[0,-1],[.7,.7],[-.7,.7],[.7,-.7],[-.7,-.7]].every(([dx, dz]) =>
+            Math.hypot((p.x+dx*reach-tree.x)/a, (p.z+dz*reach-tree.z)/b) < .88);
+        if (inside && Math.hypot(p.x-tree.x, p.z-tree.z) > reach+.22 && fits(p)) placed.push(p);
+    }
+    return placed;
 }
 
 // Sweep a soft oval between the instep and heel seams. The cuff rolls over
 // the leg; the final rings turn diagonally into the toe. UVs follow the yarn.
-function stockingGeometry(initial = '') {
+// With a name (its band in the atlas of `names` bands), only the front of the
+// cuff is built, mapped to that band, for the embroidery.
+function stockingGeometry(name = -1, names = 1) {
+    const initial = name >= 0;
     // left x/y, right x/y, half depth
     const rings = [
         [-.15,0,.15,0,.078], [-.183,.014,.181,.013,.105],
@@ -57,19 +83,18 @@ function stockingGeometry(initial = '') {
     const positions = [], uvs = [], indices = [];
     // Sample exactly the same stitches for the embroidered patch as for the
     // underlying cuff, so it follows the rolled edge even in profile.
-    const rows = initial ? 11 : 80, cols = initial ? 8 : 56;
-    const tile = 'ACMP'.indexOf(initial);
+    const rows = initial ? 11 : 80, cols = initial ? 24 : 56;
     for (let j = 0; j <= rows; j++) {
         const t = (initial ? j+2 : j)/80, l = left.getPoint(t), r = right.getPoint(t);
         for (let i = 0; i <= cols; i++) {
-            const u = (initial ? i+24 : i)/56, a = 2*PI*(u-.5);
+            const u = (initial ? i+16 : i)/56, a = 2*PI*(u-.5);
             const across = .5+.5*sin(a);
             const x = l.x+(r.x-l.x)*across;
             const y = l.y+(r.y-l.y)*across;
             const rib = t < .18 ? .048*cos(32*a) : 0;
             const folds = .075*sin(a*5+y*16)+.055*sin(48*y+4*a);
             positions.push(x, -y+.009*cos(a*3+t*12)*(1-t), l.z*cos(a)*(1+rib+folds));
-            if (initial) uvs.push((tile+i/cols)/4,1-j/rows);
+            if (initial) uvs.push(i/cols,1-(name+j/rows)/names);
             else uvs.push(u,1-t);
             if (i < cols && j < rows) {
                 const k = j*(cols+1)+i;
@@ -164,8 +189,38 @@ export function buildRoom(scene, bulb, candle, texture) {
         map: texture('velour'), shininess: 12, specular: 0x805224,
     }));
     const oval = batch(new THREE.SphereGeometry(.5, 20, 12), cloth);
-    const bauble = batch(new THREE.SphereGeometry(.5, 18, 12), polished);
+    // Glass baubles silvered inside: most with a mirror-bright lacquer over the
+    // colour, every third a soft satin finish. The reflections take the colour.
+    const ball = new THREE.SphereGeometry(.5, 24, 16);
+    const glossy = batch(ball, new THREE.MeshPhysicalMaterial({
+        metalness: .85, roughness: .1, clearcoat: 1, clearcoatRoughness: .04,
+        envMap: reflection, envMapIntensity: 1.4,
+    }));
+    const satinBall = batch(ball, new THREE.MeshPhysicalMaterial({
+        metalness: .7, roughness: .4, clearcoat: .35, clearcoatRoughness: .25,
+        envMap: reflection, envMapIntensity: 1.1,
+    }));
+    let baubles = 0;
+    const bauble = (...args) => (baubles++%3 === 2 ? satinBall : glossy)(...args);
+    // Silver for the candlesticks: well-used and softly polished, so the room's
+    // reflections show dimmed and blurred rather than as a mirror.
+    const silverFinish = new THREE.MeshPhysicalMaterial({
+        color: 0xaab0b6, metalness: .95, roughness: .24, envMap: reflection, envMapIntensity: .75,
+    });
+    const sticks = new Map();
+    // A candlestick `height` tall whose socket holds the candle at its top.
+    function candlestick(x, y, z, height) {
+        if (!sticks.has(height)) sticks.set(height, candlestickGeometry(height));
+        const stick = new THREE.Mesh(sticks.get(height), silverFinish);
+        stick.position.set(x, y, z);
+        stick.name = 'candlestick';
+        scene.add(stick);
+    }
     const berry = batch(new THREE.SphereGeometry(.5, 8, 6), polished);
+    // Holly berries: a soft waxy sheen rather than a mirror.
+    const holly = batch(new THREE.SphereGeometry(.5, 10, 8), new THREE.MeshPhongMaterial({
+        shininess: 24, specular: 0x2a1614, emissive: 0x1a0203,
+    }));
     const nap = texture('velvet');
     const upholstery = new THREE.MeshLambertMaterial({ map: nap });
     const seat = batch(new RoundedBoxGeometry(1,1,1,4,.24), upholstery);
@@ -173,6 +228,20 @@ export function buildRoom(scene, bulb, candle, texture) {
     const studs = batch(new THREE.SphereGeometry(.5,8,6),polished);
     const cushion = batch(new RoundedBoxGeometry(1,1,1,4,.21), new THREE.MeshPhongMaterial({ map: tartan }));
     const ribbon = batch(new THREE.TorusGeometry(.38,.095,6,24), polished);
+    const bowSatin = new THREE.MeshPhongMaterial({ side: THREE.DoubleSide, shininess: 42, specular: 0x3c2622 });
+    const hangingBow = batch(bowGeometry(), bowSatin);
+    const lidBow = batch(bowGeometry(true), bowSatin);
+    // Textures painted in code rather than loaded; the scene releases them.
+    const drawn = { stripes: caneStripes(), glaze: fairIsleGlaze() };
+    const stripes = drawn.stripes;
+    // Tinsel strands: thin metallic slivers that catch the light from any side.
+    const tinsel = batch(new THREE.PlaneGeometry(), new THREE.MeshPhongMaterial({
+        side: THREE.DoubleSide, shininess: 110, specular: 0xfff2d0, envMap: reflection,
+        combine: THREE.MultiplyOperation, reflectivity: .35, emissive: 0x2a1c06,
+    }));
+    const cane = batch(caneGeometry(), new THREE.MeshPhongMaterial({
+        map: stripes, shininess: 90, specular: 0x5a5a5a,
+    }));
     const brass = batch(new THREE.CylinderGeometry(.5,.5,1,28), polished);
     const wax = batch(new THREE.CylinderGeometry(.37,.5,1,24),
         new THREE.MeshPhongMaterial({ emissive: 0x4c1a06, specular: 0x44291d }));
@@ -213,6 +282,31 @@ export function buildRoom(scene, bulb, candle, texture) {
     const icing = batch(new THREE.SphereGeometry(.5, 12, 8), new THREE.MeshPhongMaterial({
         shininess: 45, specular: 0x6a6a6a,
     }));
+    // Painted turned wood for the nutcrackers: a flat, slightly grainy finish.
+    const woodPaint = new THREE.MeshPhongMaterial({ shininess: 9, specular: 0x16120e, bumpMap: oak, bumpScale: .0025 });
+    const giltPaint = new THREE.MeshPhongMaterial({ shininess: 18, specular: 0x3a2c14, bumpMap: oak, bumpScale: .002 });
+    const carved = {
+        paint: batch(new THREE.CylinderGeometry(.5, .5, 1, 20), woodPaint),
+        lacquer: batch(new THREE.BoxGeometry(), woodPaint),
+        berry: batch(new THREE.SphereGeometry(.5, 12, 8), woodPaint),
+        icing: batch(new THREE.SphereGeometry(.5, 14, 10), woodPaint),
+        cone: batch(new THREE.ConeGeometry(.5, 1, 12), woodPaint),
+        brass: batch(new THREE.CylinderGeometry(.5, .5, 1, 20), giltPaint),
+    };
+    // Wrought iron for the fire tools, and charcoal in the ash.
+    const ironFinish = new THREE.MeshPhongMaterial({ shininess: 30, specular: 0x3a3028 });
+    const iron = batch(new THREE.CylinderGeometry(.5, .5, 1, 12), ironFinish);
+    const bar = batch(new THREE.BoxGeometry(), ironFinish);
+    const cinder = batch(new THREE.IcosahedronGeometry(.5, 0), new THREE.MeshLambertMaterial());
+    // Homemade ornaments: salt dough, felt, yarn and painted craft sticks.
+    const dough = new THREE.MeshLambertMaterial({ bumpMap: knit, bumpScale: .003 });
+    const felt = new THREE.MeshLambertMaterial({ bumpMap: knit, bumpScale: .006 });
+    const doughHeart = batch(heartGeometry(), dough);
+    const doughStar = batch(starCutGeometry(), dough);
+    const feltMan = batch(gingerbreadGeometry(), felt);
+    const pompom = batch(new THREE.SphereGeometry(.5, 10, 8), felt);
+    const yarn = batch(new THREE.TorusGeometry(.5, .07, 6, 18), felt);
+    const homemadeScale = 1.35;
     const glowing = batch(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
     // Gold leaf: the reflection is tinted by the gilt rather than added over it.
     const gilt = batch(new THREE.BoxGeometry(), new THREE.MeshPhongMaterial({
@@ -227,11 +321,7 @@ export function buildRoom(scene, bulb, candle, texture) {
     }
 
     function bow(x, y, z, s) {
-        for (const side of [-1, 1]) {
-            ribbon(red, x + side*s*.23, y, z, s*.58, s*.29, s*.6, side*.33, side*.31);
-            box(red, x + side*s*.18, y-s*.29, z, s*.18, s*.58, .04, side*.42);
-        }
-        oval(0xe83229, x, y, z+.04, s*.28);
+        hangingBow(0xb10d1d, x, y, z, s);
     }
 
     function greenery(x, y, z, i) {
@@ -242,7 +332,7 @@ export function buildRoom(scene, bulb, candle, texture) {
         bulb(x+rand()*.09, y+rand()*.25-.12, z+.19);
         if (i%2 === 0) bauble(i%4 ? red : gold, x, y-.07, z+.15, .065+rand()*.064);
         if (i%5 === 0) {
-            for (let j = 0; j < 6; j++) berry(red, x+rand()*.13, y+rand()*.09, z+.19, .045);
+            for (let j = 0; j < 6; j++) holly([0x9a0c16,0xb3121d,0x7c0a12][j%3], x+rand()*.13, y+rand()*.09, z+.19, .045);
         }
     }
 
@@ -257,7 +347,7 @@ export function buildRoom(scene, bulb, candle, texture) {
                         .24,.32,1,rand()*6,rand()-.5);
                 }
                 const loop = .075*sin(6*PI*u);
-                berry(gold,x,y+loop,z+.14,.042);
+                holly(0xd9a94e,x,y+loop,z+.14,.042);
                 if (j%2 === 0) bulb(x,y+loop,z+.17);
                 if (j%5 === 0) bauble(j%10 ? red : gold,x,y-.12,z+.08,.093);
                 if (j === 0) bow(x,y-.07,z+.15,.59);
@@ -316,13 +406,13 @@ export function buildRoom(scene, bulb, candle, texture) {
         scene.add(back);
         seat(0xb92f37, -4.31, .56, 2.27, 1.38, .52, 1.4);
         cushion(0xffffff, -4.22, 1.22, 1.98, .82, .82, .38, -.23, .16, -.25);
+        doudou(-4.55, .82, 2.3, .35);
         turned(0xbb8861, -2.91, .41, 2.16, .14, .82);
         for (const y of [.08,.8]) turned(0xb17e58, -2.91, y, 2.16, y < .1 ? .57 : 1, .1);
         for (const y of [.16,.64,.73]) turned(0xd0a279,-2.91,y,2.16,.22,.043);
         brass(gold,-2.91,.775,2.16,1.01,.012);
-        tube(cream, -2.85, .99, 2.2, .26, .28);
-        tube(dark, -2.85, 1.13, 2.2, .22, .01);
-        ribbon(cream, -2.72, 1, 2.2, .21, .22, .18);
+        doily(-2.91, .85, 2.16, .5, .96, .5);
+        mug(-2.85, .85, 2.2);
         const vapor = new THREE.Mesh(new THREE.PlaneGeometry(.71,.81).translate(0,.405,0),
             new THREE.ShaderMaterial({
                 vertexShader: billboardVertex, fragmentShader: steamFragment, uniforms: steam,
@@ -330,6 +420,171 @@ export function buildRoom(scene, bulb, candle, texture) {
             }));
         vapor.position.set(-2.85,1.135,2.2);
         scene.add(vapor);
+    }
+
+    // A wrought iron stocking hook reaching out from the mantel over the
+    // garland, ending in a J with a ball tip, and the stocking's cloth loop
+    // hung over the bottom of the J at (x, y, z).
+    function stockingHook(x, y, z, size) {
+        const iron = new THREE.MeshPhongMaterial({ color: 0x151314, shininess: 6, specular: 0x141414 });
+        const path = new THREE.CatmullRomCurve3([
+            [0, .17, -.24], [0, .17, -.1], [0, .15, -.045], [0, .09, -.022], [0, .025, -.012],
+            [0, 0, 0], [0, .012, .022], [0, .042, .03],
+        ].map(([px, py, pz]) => new THREE.Vector3(x+px, y+py, z+pz)));
+        const hook = new THREE.Mesh(new THREE.TubeGeometry(path, 40, .0065, 8), iron);
+        const tip = new THREE.Mesh(new THREE.SphereGeometry(.011, 10, 8), iron);
+        tip.position.copy(path.getPointAt(1));
+        // The loop sewn to the cuff, its top over the hook.
+        const loop = new THREE.Mesh(new THREE.TorusGeometry(.032*size+.008, .0055, 6, 20),
+            new THREE.MeshLambertMaterial({ color: 0xf3ead8, bumpMap: knit, bumpScale: .003 }));
+        loop.position.set(x, y-.032*size-.002, z);
+        loop.scale.y = 1.35;
+        hook.name = 'stocking-hook';
+        scene.add(hook, tip, loop);
+    }
+
+    // A square crocheted doily laid over a round table top, its corners
+    // rolling over the edge and hanging down.
+    function doily(x, top, z, radius, side, turn) {
+        drawn.lace = laceDoily();
+        const cloth = new THREE.PlaneGeometry(side, side, 72, 72).rotateX(-PI/2).rotateY(turn);
+        const { position } = cloth.attributes;
+        const bend = .016;
+        for (let i = 0; i < position.count; i++) {
+            const px = position.getX(i), pz = position.getZ(i), d = Math.hypot(px, pz);
+            const over = d-radius;
+            if (over <= 0) continue;
+            // Round the edge, then fall straight with a slight outward flare.
+            const a = Math.min(over/bend, PI/2), hang = Math.max(0, over-bend*PI/2);
+            const reach = radius+bend*sin(a)+.12*hang*hang/(hang+.05);
+            position.setXYZ(i, px/d*reach, -bend*(1-cos(a))-hang, pz/d*reach);
+        }
+        cloth.computeVertexNormals();
+        const lace = new THREE.Mesh(cloth, new THREE.MeshLambertMaterial({
+            map: drawn.lace, alphaTest: .5, color: drawn.lace.image ? 0xffffff : 0xf4ecdc, side: THREE.DoubleSide,
+            polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+        }));
+        lace.name = 'doily';
+        lace.position.set(x, top+.002, z);
+        scene.add(lace);
+    }
+
+    // A stoneware mug of cocoa: a Fair Isle glaze outside, cream inside, a
+    // rolled lip and a looped handle; marshmallows and a candy cane in the cocoa.
+    function mug(x, y, z) {
+        const glaze = {
+            shininess: 70, specular: 0x4a4038, envMap: reflection, combine: THREE.AddOperation, reflectivity: .06,
+            side: THREE.DoubleSide,
+        };
+        const outside = [];
+        for (let i = 0; i <= 16; i++) {
+            const v = i/16;
+            outside.push(new THREE.Vector2(.117+.009*v+.004*sin(PI*v), .014+.246*v));
+        }
+        // The wall, mapped top to bottom so the bands of the glaze stay level.
+        const wall = new THREE.Mesh(new THREE.LatheGeometry(outside, 64, PI/2),
+            new THREE.MeshPhongMaterial({ ...glaze, map: drawn.glaze, color: drawn.glaze.image ? 0xffffff : 0xa3111d }));
+        // Foot, lip and the cream-glazed inside, in one profile.
+        const rim = [
+            [0,0],[.1,0],[.112,.004],[.1175,.014],[.114,.02],[.123,.256],
+            [.128,.261],[.1305,.266],[.128,.271],[.122,.27],[.118,.262],[.114,.05],[.108,.034],[.09,.03],[0,.03],
+        ].map(([r, h]) => new THREE.Vector2(r, h));
+        const shell = new THREE.Mesh(new THREE.LatheGeometry(rim, 64, PI/2), new THREE.MeshPhongMaterial({ ...glaze, color: 0xf4e9d6 }));
+        const handlePath = new THREE.CatmullRomCurve3([
+            [.112,.215],[.16,.228],[.2,.2],[.212,.15],[.196,.095],[.155,.068],[.114,.07],
+        ].map(([r, h]) => new THREE.Vector3(r, h, 0)));
+        const handle = new THREE.Mesh(new THREE.TubeGeometry(handlePath, 40, .016, 12),
+            new THREE.MeshPhongMaterial({ ...glaze, color: 0xa3111d }));
+        handle.scale.z = .8;
+        // Cocoa with a paler froth round the edge.
+        const cocoa = new THREE.Mesh(new THREE.CircleGeometry(.116, 48).rotateX(-PI/2), new THREE.MeshPhongMaterial({
+            color: 0x4a2414, shininess: 50, specular: 0x30201a,
+        }));
+        cocoa.position.y = .232;
+        const froth = new THREE.Mesh(new THREE.RingGeometry(.098, .1165, 48).rotateX(-PI/2),
+            new THREE.MeshLambertMaterial({ color: 0x9c6a48 }));
+        froth.position.y = .233;
+        const cup = new THREE.Group();
+        cup.add(wall, shell, handle, cocoa, froth);
+        cup.position.set(x, y, z);
+        cup.rotation.y = -.35;
+        scene.add(cup);
+        const mallow = batch(new RoundedBoxGeometry(1, 1, 1, 3, .22), new THREE.MeshLambertMaterial());
+        for (const [dx, dz, turn] of [[-.035,.03,.4],[.03,.045,1.1],[.045,-.02,.2],[-.01,-.045,.8]]) {
+            mallow(0xfff6ea, x+dx, y+.238, z+dz, .036, .03, .036, .12, turn, .1);
+        }
+        cane(0xffffff, x-.104, y+.282, z-.045, .19, .19, .19, 0, -.25);
+    }
+
+    // A child's polar bear peluche, slumped against the chair's left arm in an
+    // oversized Santa hat. It is one soft cloth body, its limbs stuffed into
+    // it, in woven cotton; black bead eyes and nose.
+    function doudou(x, y, z, turn) {
+        drawn.cotton = cottonWeave();
+        const plush = new THREE.MeshLambertMaterial({ color: 0xfdfcf8, emissive: 0x1c1e22, map: drawn.cotton });
+        // The body is blended, with no seams to unwrap the cloth along, so the
+        // weave is projected onto it from three sides and blended by the normal.
+        plush.onBeforeCompile = shader => {
+            shader.vertexShader = 'varying vec3 vClothPos;\nvarying vec3 vClothNormal;\n'+shader.vertexShader.replace(
+                '#include <begin_vertex>', '#include <begin_vertex>\nvClothPos = position;\nvClothNormal = normal;');
+            shader.fragmentShader = 'varying vec3 vClothPos;\nvarying vec3 vClothNormal;\n'+shader.fragmentShader.replace(
+                '#include <map_fragment>', `
+                vec3 clothBlend = pow(abs(normalize(vClothNormal)), vec3(4.));
+                clothBlend /= clothBlend.x+clothBlend.y+clothBlend.z;
+                vec3 clothAt = vClothPos*30.;
+                diffuseColor *= texture2D(map, clothAt.yz)*clothBlend.x+texture2D(map, clothAt.xz)*clothBlend.y+
+                    texture2D(map, clothAt.xy)*clothBlend.z;`);
+        };
+        plush.customProgramCacheKey = () => 'cloth-triplanar';
+        const felt = new THREE.MeshLambertMaterial({ color: 0xb8121e, bumpMap: knit, bumpScale: .004, side: THREE.DoubleSide });
+        const bead = new THREE.MeshPhongMaterial({ color: 0x111012, shininess: 70, specular: 0x666666 });
+        const bear = new THREE.Group();
+        const { parts, head } = polarBear;
+        bear.add(new THREE.Mesh(softGeometry(parts, [-.17, -.02, -.1], [.15, .33, .22], .005), plush));
+        const ball = new THREE.SphereGeometry(1, 16, 12);
+        const stud = (at, size) => {
+            const mesh = new THREE.Mesh(ball, bead);
+            mesh.position.set(...at);
+            mesh.scale.set(size, size, size*.7);
+            bear.add(mesh);
+        };
+        for (const side of [-1, 1]) stud(softSurface(parts, [head[0]+side*.024, head[1]+.014, .3], [0, 0, -1]), .0085);
+        stud(softSurface(parts, [-.043, .212, .3], [0, 0, -1]), .013);
+        // The hat: a floppy felt cone much too big for him, slipping over to one
+        // side, its tip with the bobble hanging down by his ear.
+        const crown = softSurface(parts, [head[0], .45, head[2]], [0, -1, 0]);
+        const path = new THREE.CatmullRomCurve3([
+            [0, 0, 0], [0, .06, 0], [.013, .12, 0], [.05, .162, 0], [.1, .166, 0], [.142, .125, 0], [.155, .074, 0],
+        ].map(p => new THREE.Vector3(...p)));
+        const cone = new THREE.TubeGeometry(path, 48, 1, 24);
+        const { position } = cone.attributes, centre = new THREE.Vector3(), point = new THREE.Vector3();
+        for (let i = 0; i <= 48; i++) {
+            const t = i/48;
+            path.getPointAt(t, centre);
+            const radius = .062*(1-t)**.9+.01*t;
+            for (let j = 0; j <= 24; j++) {
+                const index = i*25+j;
+                point.fromBufferAttribute(position, index).sub(centre).multiplyScalar(radius).add(centre);
+                position.setXYZ(index, point.x, point.y, point.z);
+            }
+        }
+        cone.computeVertexNormals();
+        const hat = new THREE.Group();
+        const brim = new THREE.Mesh(new THREE.TorusGeometry(.066, .016, 14, 40), plush);
+        brim.rotation.x = PI/2;
+        const bobble = new THREE.Mesh(ball, plush);
+        bobble.scale.setScalar(.027);
+        bobble.position.copy(path.getPointAt(1)).add(new THREE.Vector3(.004, -.03, 0));
+        hat.add(new THREE.Mesh(cone, felt), brim, bobble);
+        hat.position.set(crown[0]+.004, crown[1]-.026, crown[2]-.006);
+        hat.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-.42, 1, -.08).normalize())
+            // Flopping forward over his left cheek, clear of the chair's arm and the cushion.
+            .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -.65));
+        bear.add(hat);
+        bear.name = 'doudou';
+        bear.position.set(x, y, z);
+        bear.rotation.y = turn;
+        scene.add(bear);
     }
 
     function windowView() {
@@ -412,14 +667,43 @@ export function buildRoom(scene, bulb, candle, texture) {
         });
     }
 
-    // Preserve the scale of the masonry as it wraps the jambs and lintel.
-    function masonry(material, x, y, z, w, h, d, tile) {
-        const geometry = new THREE.BoxGeometry(w,h,d);
+    // Preserve the scale of the masonry as it wraps the jambs and lintel. Rough
+    // masonry (laid stone) has its edges worn round and chipped unevenly,
+    // `rough` metres deep at most, instead of meeting in a clean right angle.
+    function masonry(material, x, y, z, w, h, d, tile, rough = 0) {
+        const step = .07;
+        const geometry = rough ?
+            new THREE.BoxGeometry(w,h,d,Math.ceil(w/step),Math.ceil(h/step),Math.ceil(d/step)) :
+            new THREE.BoxGeometry(w,h,d);
         const { position, normal, uv } = geometry.attributes;
         for (let i = 0; i < uv.count; i++) {
             const u = normal.getX(i) ? position.getZ(i)+z : position.getX(i)+x;
             const v = normal.getY(i) ? position.getZ(i)+z : position.getY(i)+y;
             uv.setXY(i, u/tile, v/tile);
+        }
+        if (rough) {
+            const half = [w/2,h/2,d/2], p = [0,0,0], off = [0,0,0];
+            for (let i = 0; i < position.count; i++) {
+                p[0] = position.getX(i);
+                p[1] = position.getY(i);
+                p[2] = position.getZ(i);
+                for (let k = 0; k < 3; k++) {
+                    const inner = Math.max(-half[k]+rough, Math.min(half[k]-rough, p[k]));
+                    off[k] = p[k]-inner;
+                    p[k] = inner;
+                }
+                const length = Math.hypot(...off);
+                if (length < 1e-9) continue;
+                // How far into the band along an edge (the second largest offset).
+                const sorted = off.map(Math.abs).sort((a, b) => b-a);
+                const edge = THREE.MathUtils.smoothstep(sorted[1], 0, rough);
+                // Chips vary along the edge at about the size of the stones.
+                const wx = p[0]+x, wy = p[1]+y, wz = p[2]+z;
+                const chip = .5+.25*sin(wx*7.3+wy*3.1+wz*5.7)+.25*sin(wy*9.7-wz*5.3+wx*2.1);
+                const reach = rough*(1-edge*(.25+.6*chip));
+                position.setXYZ(i, p[0]+off[0]/length*reach, p[1]+off[1]/length*reach, p[2]+off[2]/length*reach);
+                normal.setXYZ(i, off[0]/length, off[1]/length, off[2]/length);
+            }
         }
         const mesh = new THREE.Mesh(geometry,material);
         mesh.position.set(x,y,z);
@@ -434,9 +718,9 @@ export function buildRoom(scene, bulb, candle, texture) {
         });
         const brick = texture('brick');
         const lining = new THREE.MeshPhongMaterial({ map: brick, bumpMap: brick, bumpScale: .055, color: 0xa57b63 });
-        masonry(stone,0,5,.3,3.54,5.6,.64,3.75);
-        masonry(stone,0,1.97,.55,3.64,.42,1.1,3.75);
-        masonry(stone,0,.115,.85,3.99,.23,1.7,2.4);
+        masonry(stone,0,5,.3,3.54,5.6,.64,3.75,.07);
+        masonry(stone,0,1.97,.55,3.64,.42,1.1,3.75,.06);
+        masonry(stone,0,.115,.85,3.99,.23,1.7,2.4,.06);
         masonry(lining,0,1,.28,2,1.8,.14,1.65);
         // Soft contact under the boughs, leaving the center open to firelight.
         for (let i = 0; i < 16; i++) {
@@ -444,11 +728,14 @@ export function buildRoom(scene, bulb, candle, texture) {
             shade(0,.65*cos(a),3.53+.65*sin(a),.63,.57,.72,1,a);
         }
         shade(0, 0, 2.11, 1.109, 5.2,.92,1);
-        box(0x211718,0,1.73,1.102,2.07,.15,.13);
+        // A stained oak surround round the opening, with a bead along its inner edge.
+        timber(0x6a3b25,0,1.73,1.11,2.07,.15,.14,0,.02);
+        timber(0x8a5232,0,1.648,1.17,1.76,.024,.03,0,.011);
         for (const side of [-1,1]) {
-            masonry(stone,side*1.38,.99,.55,.88,1.54,1.1,3.75);
+            masonry(stone,side*1.38,.99,.55,.88,1.54,1.1,3.75,.07);
             masonry(lining,side*.93,1,.65,.05,1.53,.84,1.65);
-            box(0x211718,side*.942,.96,1.103,.14,1.48,.13);
+            timber(0x6a3b25,side*.942,.96,1.11,.14,1.48,.14,0,.02);
+            timber(0x8a5232,side*.868,.94,1.17,.024,1.42,.03,0,.011);
             timber(0xb8724d, side*1.52, 1.94, 1.11, .21, .53, .25);
             for (let i = 0; i < 13; i++) greenery(side*(1.79+.08*sin(i*.36)),2.22-i*.087,1.24,i);
         }
@@ -459,20 +746,27 @@ export function buildRoom(scene, bulb, candle, texture) {
         const socks = ['spruce-knit','cranberry'].map(name => batch(stocking, new THREE.MeshPhongMaterial({
             map: texture(name), bumpMap: knit, bumpScale: .012, specular: 0x0b0705, side: THREE.DoubleSide,
         })));
+        // Red thread on the green stockings, green on the red ones; the
+        // little one in the middle is the cat's.
+        const family = [
+            ['Aeon', '#a3121e', -1.43, 1], ['Cosmo', '#1d5a36', -.91, 1], ['Maman', '#a3121e', 1, 1],
+            ['Papa', '#1d5a36', 1.52, 1], ['Juice Juice', '#a3121e', .03, .58],
+        ];
+        drawn.names = embroideredNames(family.map(([name, thread]) => [name, thread]));
         const embroidery = new THREE.MeshLambertMaterial({
-            map: texture('monograms'), alphaTest: .4, polygonOffset: true, polygonOffsetFactor: -1,
+            map: drawn.names, alphaTest: .4, polygonOffset: true, polygonOffsetFactor: -1,
         });
-        for (const [i,initial] of [...'ACMP'].entries()) {
-            const x = [-1.43,-.91,1,1.52][i];
-            const y = 2.11-.09*(i%2);
-            ribbon(red,x+.12,y+.062,1.57,.11,.25,.09,-.18);
-            const roll = .08+rand()*.19, yaw = i%2 ? -.15 : .24;
-            socks[i%2](0xffffff,x,y,1.61,.94,1,1,roll,yaw);
-            const letter = new THREE.Mesh(stockingGeometry(initial),embroidery);
-            letter.position.set(x,y,1.61);
-            letter.scale.x = .94;
-            letter.rotation.set(0,yaw,roll,'YXZ');
-            scene.add(letter);
+        for (const [i,[, , x, size]] of family.entries()) {
+            const y = size < 1 ? 2.14 : 2.11-.09*(i%2);
+            stockingHook(x+.11*size, y+.062*size, 1.6, size);
+            const roll = size < 1 ? .1 : .08+rand()*.19, yaw = size < 1 ? .05 : i%2 ? -.15 : .24;
+            socks[i%2](0xffffff,x,y,1.61,.94*size,size,size,roll,yaw);
+            const label = new THREE.Mesh(stockingGeometry(i,family.length),embroidery);
+            label.name = `stocking-${i}`;
+            label.position.set(x,y,1.61);
+            label.scale.set(.94*size,size,size);
+            label.rotation.set(0,yaw,roll,'YXZ');
+            scene.add(label);
         }
         for (let i = 0; i < 60; i++) {
             const a = i*PI/30;
@@ -482,15 +776,15 @@ export function buildRoom(scene, bulb, candle, texture) {
         for (const side of [-1,1]) {
             for (let i = 0; i < 3; i++) {
                 const x = side*(1.11+i*.27), h = [.31,.59,.22][i];
-                brass(gold,x,2.415,1,.238,.078);
-                brass(gold,x,2.43+h/2,1,.053,h);
-                for (const offset of [.08,h-.06]) bauble(gold,x,2.43+offset,1,.12,.143,.12);
-                brass(gold,x,2.43+h,1,.166,.043);
+                candlestick(x,2.375,1,.065+h);
                 wax(i === 1 ? red : cream,x,2.64+h,1,.097,.4);
                 tube(dark,x,2.86+h,1,.009,.048);
                 candle(x,2.865+h,1);
             }
         }
+        // A nutcracker inside each set of candles: a king on the left, a soldier on the right.
+        nutcracker(-.84, 2.375, 1.02, 0x1d5a36, 0xf3ead8, 0x151112, .22, 'king', 0x6a1020, 1.25);
+        nutcracker(.84, 2.375, 1.02, 0xf1ead8, 0x22408a, 0x151112, -.22, 'soldier', 0x22408a, 1.25);
         for (const side of [-1,1]) {
             log(0x795952, 0, .472, 1.02+side*.134, .201, 1.48, .21, PI/2+side*.074, side*.074);
             box(0x20151a, side*.59, .37, 1.436, .046, .34, .051);
@@ -498,36 +792,352 @@ export function buildRoom(scene, bulb, candle, texture) {
         }
         log(0x8e6354, .04,.657,.956,.217,1.24,.23,1.49,.053);
         box(0x20151a, 0, .325, 1.436, 1.36, .05, .051);
+        ashBed(0, .23, .95);
+        // Half way between the oak surround's outer edge and the stone pier's.
+        fireTools(-1.42, .23, 1.42);
+    }
+
+    // A low bed of ash under the logs, with charcoal and a few dull embers in it.
+    function ashBed(x, y, z) {
+        const bed = new THREE.SphereGeometry(1, 48, 10, 0, 2*PI, 0, PI/2);
+        const { position } = bed.attributes;
+        const colors = [], shade = new THREE.Color();
+        for (let i = 0; i < position.count; i++) {
+            const px = position.getX(i), py = position.getY(i), pz = position.getZ(i);
+            const lumps = .5+.25*sin(px*17+pz*9)+.25*sin(pz*23-px*11);
+            // Feathered out to nothing at the rim rather than a hard oval.
+            position.setY(i, py*py*py*(.6+.6*lumps));
+            shade.setHex(0x141110).lerp(new THREE.Color(0x45403c), lumps*lumps*py);
+            colors.push(shade.r, shade.g, shade.b);
+        }
+        bed.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+        bed.computeVertexNormals();
+        const ash = new THREE.Mesh(bed, new THREE.MeshLambertMaterial({ vertexColors: true, color: 0xbbbbbb }));
+        ash.name = 'ash';
+        ash.scale.set(.86, .055, .42);
+        ash.position.set(x, y, z);
+        scene.add(ash);
         for (let i = 0; i < 100; i++) {
-            shine(i%2 ? 0xff6008 : 0xad2006, rand()*1.5-.75, .22+rand()*.075, 1+rand()*.42, rand()*.087+.02, .04, .08);
+            const px = x+(rand()-.5)*1.4, pz = z+(rand()-.5)*.62, size = .025+rand()*.04, turn = rand()*6;
+            // On the surface of the bed.
+            const q = Math.max(0, 1-((px-x)/.86)**2-((pz-z)/.42)**2);
+            const top = y+.055*q**1.5*.9+size*.15;
+            if (i%9 === 0 && Math.abs(px-x) < .6) {
+                shine(0x7a1e08, px, top, pz, size*.6, size*.3, size*.5, 0, turn);
+            } else {
+                cinder(i%3 ? 0x1e1a19 : 0x4c4644, px, top, pz, size, size*.55, size*.8, 0, turn);
+            }
+        }
+    }
+
+    // A wrought iron companion set: poker, shovel, brush and tongs hanging
+    // from a stand with brass handles.
+    function fireTools(x, y, z) {
+        const black = 0x1c1918;
+        iron(black, x, y+.012, z, .25, .024, .25);
+        iron(black, x, y+.032, z, .1, .02, .1);
+        iron(black, x, y+.47, z, .022, .9, .022);
+        studs(gold, x, y+.93, z, .05);
+        for (let k = 0; k < 4; k++) {
+            const a = k*PI/2+.5, ax = x+.08*sin(a), az = z+.08*cos(a);
+            bar(black, x+.04*sin(a), y+.86, z+.04*cos(a), .08, .012, .012, 0, a-PI/2);
+            ribbon(gold, ax, y+.92, az, .05, .05, .06, 0, a);
+            studs(gold, ax, y+.89, az, .03, .045, .03);
+            iron(black, ax, y+.5, az, .012, .74, .012);
+            const out = [sin(a), cos(a)];
+            if (k === 0) {
+                // Poker: a point and a side hook.
+                iron(black, ax, y+.115, az, .008, .05, .008);
+                bar(black, ax+out[0]*.02, y+.17, az+out[1]*.02, .045, .008, .008, .7, a-PI/2);
+            } else if (k === 1) {
+                bar(black, ax+out[0]*.006, y+.09, az+out[1]*.006, .1, .12, .008, 0, a);
+                bar(black, ax, y+.15, az, .1, .012, .03, 0, a);
+            } else if (k === 2) {
+                iron(black, ax, y+.15, az, .03, .03, .03);
+                tube(0x3a2a1e, ax, y+.09, az, .06, .1, .06);
+            } else {
+                for (const side of [-1,1]) {
+                    iron(black, ax+side*.012*out[1], y+.3, az-side*.012*out[0], .009, .44, .009, side*.04, a);
+                    bar(black, ax+side*.022*out[1], y+.075, az-side*.022*out[0], .04, .012, .03, 0, a);
+                }
+            }
         }
     }
 
     function tree() {
-        const { x, z } = CHRISTMAS.tree;
+        const { x, z, boughs } = CHRISTMAS.tree;
+        // The tree draws its own random numbers, so reshaping it leaves the rest of the room as it was.
+        const rest = seed;
+        seed = 97;
         shadow(x, z, 4.7, 4.7);
-        tube(wood, x, .5, z, .34, 1);
-        tube(red, x, .045, z, 2.5, .05);
-        cone(0x091e11, x, 2.44, z, 2.29, 3.78);
+        // The trunk in bark, flaring a little where it stands in the holder.
+        const stem = [];
+        for (let i = 0; i <= 12; i++) {
+            const h = 1.25*i/12;
+            stem.push(new THREE.Vector2(.15+.05*Math.exp(-h*14)+.012*sin(h*9), h));
+        }
+        const trunk = new THREE.LatheGeometry(stem, 28);
+        const { uv } = trunk.attributes;
+        // Bark at its own scale: twice round, the grain running up the trunk.
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i)*2, uv.getY(i)*1.6);
+        const trunkMesh = new THREE.Mesh(trunk, new THREE.MeshPhongMaterial({
+            map: bark, bumpMap: bark, bumpScale: .05, color: 0x9a7a64, shininess: 6, specular: 0x140e0a,
+        }));
+        trunkMesh.name = 'trunk';
+        trunkMesh.position.set(x, 0, z);
+        scene.add(trunkMesh);
+        tube(red, x, .045, z, 1.8, .05);
+        cone(0x091e11, x, 2.52, z, 2.29, 3.62);
+        const { globe } = CHRISTMAS;
+        const clear = (px, py, pz, gap) => Math.hypot(px-globe.x, py-globe.y, pz-globe.z) > gap;
+        // The outer surface of the boughs at a height.
+        const outer = py => 1.42-(py-.8)/.16*.061;
+        // Tinsel draped in swags round the tree, two and a half turns from near
+        // the top to the lower boughs, sagging between the points it rests on.
+        const drape = [];
+        for (let i = 0; i <= 2400; i++) {
+            const f = i/2400, a = .4+f*2.5*2*PI;
+            const swag = (a/.75)%1;
+            const py = 3.55-2.35*f-.085*sin(PI*swag);
+            const radius = outer(py)+.03+.035*sin(PI*swag);
+            drape.push(new THREE.Vector3(x+radius*sin(a), py, z+radius*cos(a)));
+        }
+        const nearDrape = (px, py, pz, gap) => drape.some(p => Math.abs(p.y-py) < gap && Math.hypot(p.x-px, p.y-py, p.z-pz) < gap);
+
+        // Ornaments first, so the boughs can make room for them. The lights
+        // are hung once the boughs are placed, each on the nearest one.
+        const ornaments = [], lights = [], twigs = new Map();
+        const cellOf = (px, py, pz) => `${Math.floor(px/.15)},${Math.floor(py/.15)},${Math.floor(pz/.15)}`;
         for (let level = 0; level < 21; level++) {
-            const y = .65+level*.168, r = 1.42-level*.061;
-            for (let i = 0; i < 94*r+12; i++) {
-                const a = i*2.4+level, radius = r*(.62+rand()*.4);
-                const s = .22+rand()*.19+r*.23;
-                needle([0x689457,0xb7bf89,0x67855b][i%3], x+radius*sin(a),
-                    y+rand()*.21, z+radius*cos(a), s*.83, s, 1, (rand()-.5)*3.9, a, rand()*1.5-.25);
-            }
+            const y = .8+level*.16, r = 1.42-level*.061;
             for (let i = 0; i < 42*r; i++) {
                 const a = i*PI/(21*r)+level+rand()*.13, radius = r*(.94+rand()*.14)+.04;
                 const px = x+radius*sin(a), pz = z+radius*cos(a);
                 const py = y+rand()*.21+.063*sin(4*a+level);
                 if (i%6 === 0) {
                     const diameter = .09+rand()*.119;
+                    if (!clear(px, py, pz, globe.radius+.14) || nearDrape(px, py, pz, diameter/2+.05)) continue;
                     bauble([red,gold,cream,0xa51116][(i+level)%4], px, py, pz, diameter);
                     brass(gold, px, py+diameter*.5, pz, .04, .035);
-                } else {
-                    bulb(px, py, pz);
+                    // The ball and the cap it hangs by.
+                    ornaments.push({ x: px, y: py, z: pz, radius: diameter*.5+.008, bauble: true },
+                        { x: px, y: py+diameter*.5+.006, z: pz, radius: .026 });
+                } else if (clear(px, py, pz, globe.radius+.1)) {
+                    lights.push([px, py, pz]);
                 }
+            }
+        }
+        // A homemade ornament hanging by a yarn loop from (ax, py, az), facing out at angle a.
+    function homemade(kind, a, ax, py, az, i) {
+        const right = [cos(a), -sin(a)], out = [sin(a), cos(a)];
+        // Chunky, as children's ornaments are.
+        const k = homemadeScale;
+        const at = (dx, dy, dz = 0) => [ax+k*(right[0]*dx+out[0]*dz), py+k*dy, az+k*(right[1]*dx+out[1]*dz)];
+        const sized = part => (color, px, qy, pz, w, h = w, d = w, ...turn) => part(color, px, qy, pz, w*k, h*k, d*k, ...turn);
+        const K = Object.fromEntries(Object.entries({
+            doughHeart, doughStar, feltMan, pompom, yarn, lacquer: carved.lacquer,
+        }).map(([name, part]) => [name, sized(part)]));
+        const tilt = (rand()-.5)*.25;
+        const paints = [0xd81e2c, 0x2a5bd7, 0x2e8b3a, 0xf2c21b, 0x8e44ad, 0xe67e22];
+        K.yarn([0xc0121e, 0x2e8b3a, 0xf2f2f2][i%3], ...at(0, .005, 0), .03, .042, .03, 0, a);
+        const c = at(0, -.09);
+        const spot = (color, dx, dy, size) => K.pompom(color, ...at(dx*cos(tilt)-dy*sin(tilt), -.09+dx*sin(tilt)+dy*cos(tilt), .012), size);
+        if (kind === 'heart') {
+            K.doughHeart(0xc8202a, ...c, .15, .15, .15, tilt, a);
+            for (const [dx, dy] of [[-.03,.03],[.035,.025],[0,-.01],[-.02,-.04],[.025,-.03],[.045,.005]]) spot(0xfff8e8, dx, dy, .01);
+        } else if (kind === 'star') {
+            K.doughStar(i%2 ? 0xf2c21b : 0x3a7bd5, ...c, .16, .16, .16, tilt, a);
+            for (const [dx, dy] of [[0,.04],[-.035,.01],[.03,.012],[-.02,-.03],[.022,-.028]]) spot(0xffffff, dx, dy, .009);
+        } else if (kind === 'gingerbread') {
+            K.feltMan(0x9a5a2a, ...c, .17, .17, .12, tilt, a);
+            for (const dx of [-.014, .014]) spot(0x161212, dx, .05, .011);
+            for (const dy of [.0, -.022, -.044]) spot(0xffffff, 0, dy, .012);
+            spot(0xc0121e, 0, .028, .016);
+        } else if (kind === 'snowflake') {
+            for (let k = 0; k < 3; k++) K.lacquer(paints[(i+k)%6], ...at(0, -.09, .003*k), .17, .018, .004, tilt+k*PI/3, a);
+            for (let k = 0; k < 6; k++) spot(paints[(i+k+2)%6], .08*cos(tilt*0+k*PI/3), .08*sin(k*PI/3), .016);
+            spot(0xffffff, 0, 0, .02);
+        } else if (kind === 'pentagram') {
+            const tip = k => [.08*cos(PI/2+k*2*PI/5), .08*sin(PI/2+k*2*PI/5)];
+            for (let k = 0; k < 5; k++) {
+                const [x0, y0] = tip(k), [x1, y1] = tip(k+2);
+                const angle = Math.atan2(y1-y0, x1-x0);
+                K.lacquer(0x2e8b3a, ...at((x0+x1)/2, -.09+(y0+y1)/2, .003*(k%2)), Math.hypot(x1-x0, y1-y0)+.02, .016, .004, angle, a);
+            }
+            for (let k = 0; k < 5; k++) spot(0xf2c21b, ...tip(k), .014);
+        } else {
+            // A craft-stick frame round a drawing.
+            const art = i < 3 ? ['aeonArt', 'Aeon', 'tree'] : ['cosmoArt', 'Cosmo', 'family'];
+            drawn[art[0]] = crayonDrawing(art[1], art[2], i+1);
+            const picture = new THREE.Mesh(new THREE.PlaneGeometry(.1, .1), new THREE.MeshLambertMaterial({
+                map: drawn[art[0]], color: drawn[art[0]].image ? 0xffffff : 0xf6f1e4,
+            }));
+            picture.position.set(...at(0, -.09, -.002));
+            picture.rotation.set(0, a, tilt, 'YXZ');
+            picture.scale.setScalar(k);
+            scene.add(picture);
+            const stick = i%2 ? 0xd81e2c : 0x2a5bd7;
+            for (const side of [-1, 1]) {
+                K.lacquer(stick, ...at(side*.056*cos(tilt), -.09+side*.056*sin(tilt), .002), .018, .14, .004, tilt, a);
+                K.lacquer(stick, ...at(-side*.056*sin(tilt), -.09+side*.056*cos(tilt), .006), .14, .018, .004, tilt, a);
+            }
+        }
+    }
+
+    // A few candy canes hooked over the outer boughs, mostly on the side facing the room.
+        [3, 9, 14, 6, 17, 11, 4, 8, 13, 5, 16].forEach((level, i) => {
+            const a = -1.7+3.4*i/10+(rand()-.5)*.3;
+            const r = 1.42-level*.061, radius = r*.97+.07;
+            const cy = .92+level*.16+rand()*.06, roll = (rand()-.5)*.3;
+            const cx = x+radius*sin(a), cz = z+radius*cos(a);
+            if (clear(cx, cy, cz, globe.radius+.3) && !nearDrape(cx, cy-.12, cz, .14)) {
+                cane(0xffffff, cx, cy, cz, .22, .22, .22, roll, a);
+                // Room for the hook and down the shaft, which hangs a hook's width out from it.
+                const sx = cx+.044*cos(a), sz = cz-.044*sin(a);
+                ornaments.push({ x: cx, y: cy-.03, z: cz, radius: .07 },
+                    ...[.12, .2, .26].map(drop => ({ x: sx, y: cy-drop, z: sz, radius: .035 })));
+            }
+        });
+        // Ornaments the children made at school, hung low at the front where they could reach.
+        const near = (px, py, pz, gap) => ornaments.some(o => Math.hypot(o.x-px, o.y-py, o.z-pz) < gap+o.radius);
+        [
+            ['snowflake', -.95, 1.15], ['frame', -.35, 1.42], ['heart', .4, 1.18], ['gingerbread', .95, 1.5],
+            ['star', -.7, 1.85], ['frame', .2, 1.8], ['pentagram', .75, 2.05], ['heart', -1.2, 1.6],
+            ['star', 1.25, 1.12],
+        ].forEach(([kind, a, py], i) => {
+            for (let tries = 0; tries < 8; tries++, a += .09*(i%2 ? 1 : -1)) {
+                const radius = outer(py)+.03, ax = x+radius*sin(a), az = z+radius*cos(a);
+                const cx = ax, cy = py-.09*homemadeScale, cz = az, reach = .1*homemadeScale;
+                if (!clear(cx, cy, cz, globe.radius+.22) || near(cx, cy, cz, reach) || nearDrape(cx, cy, cz, reach+.02)) continue;
+                homemade(kind, a, ax, py, az, i);
+                ornaments.push({ x: cx, y: cy, z: cz, radius: reach }, { x: ax, y: py, z: az, radius: .04 });
+                return;
+            }
+        });
+        const globeRoom = { ...globe, radius: globe.radius+.03 };
+        ornaments.push(globeRoom);
+
+        const rotation = new THREE.Matrix4(), turn = new THREE.Euler();
+        // Whether a spray, a quad centred at p, would cut through an ornament.
+        function cuts(px, py, pz, e, w, h, except) {
+            return ornaments.some(o => {
+                if (o === except) return false;
+                const dx = o.x-px, dy = o.y-py, dz = o.z-pz;
+                if (Math.abs(dy) > h+o.radius) return false;
+                const lx = e[0]*dx+e[1]*dy+e[2]*dz, ly = e[4]*dx+e[5]*dy+e[6]*dz, lz = e[8]*dx+e[9]*dy+e[10]*dz;
+                // The needles thin out toward the corners of their texture.
+                const ox = Math.max(0, Math.abs(lx)-w*.42), oy = Math.max(0, Math.abs(ly)-h*.42);
+                return ox*ox+oy*oy+lz*lz < o.radius*o.radius;
+            });
+        }
+        // Lift a spray whose lowest corner would dip into the presents, and draw
+        // one that would cut through an ornament back toward the trunk.
+        function spray(color, radius, a, y, s, roll, pitch) {
+            const e = rotation.makeRotationFromEuler(turn.set(pitch, a, roll, 'YXZ')).elements;
+            const py = Math.max(y, boughs+Math.abs(e[1])*s*.415+Math.abs(e[5])*s*.5);
+            // Small steps, so it stays as close to the ornament as it can.
+            for (let tries = 0; tries < 10; tries++, radius -= .035) {
+                const px = x+radius*sin(a), pz = z+radius*cos(a);
+                if (radius < .15) return;
+                if (cuts(px, py, pz, e, s*.83, s)) continue;
+                needle(color, px, py, pz, s*.83, s, 1, roll, a, pitch);
+                const key = cellOf(px, py, pz);
+                if (!twigs.has(key)) twigs.set(key, []);
+                twigs.get(key).push([px, py, pz, radius]);
+                return;
+            }
+        }
+        // Boughs seen from underneath, over the presents: tucked up under the
+        // lowest tier and within its spread, so none sticks out on its own.
+        for (let i = 0; i < 90; i++) {
+            const s = .32+rand()*.18;
+            spray([0x4f7444,0x5f8650][i%2], .2+.85*Math.sqrt(rand()), i*2.4, .66+rand()*.06, s,
+                rand()*6, -PI/2+(rand()-.5)*.6);
+        }
+        for (let level = 0; level < 21; level++) {
+            const y = .8+level*.16, r = 1.42-level*.061;
+            // The bottom tiers are fuller, so the presents read as tucked under boughs.
+            for (let i = 0; i < (94*r+12)*(level < 3 ? 1.5 : 1); i++) {
+                const a = i*2.4+level, radius = r*(.62+rand()*.4);
+                const s = .22+rand()*.19+r*.23;
+                spray([0x689457,0xb7bf89,0x67855b][i%3], radius, a, y+rand()*.21, s,
+                    (rand()-.5)*3.9, rand()*1.5-.25);
+            }
+        }
+        // Each light on the outermost twig near where it was meant to go,
+        // a little proud of it so it shows: never out in the air past the boughs.
+        for (const [px, py, pz] of lights) {
+            let best = null, score = Infinity;
+            const [i, j, k] = cellOf(px, py, pz).split(',').map(Number);
+            for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) for (let dk = -1; dk <= 1; dk++) {
+                for (const twig of twigs.get(`${i+di},${j+dj},${k+dk}`) ?? []) {
+                    if (twig.lit) continue;
+                    // Near the intended spot, and favouring the outer twigs.
+                    const d = Math.hypot(twig[0]-px, twig[1]-py, twig[2]-pz)-.35*twig[3];
+                    if (d < score) {
+                        score = d;
+                        best = twig;
+                    }
+                }
+            }
+            if (!best) continue;
+            best.lit = true;
+            const a = Math.atan2(best[0]-x, best[2]-z), proud = .05;
+            bulb(best[0]+proud*sin(a), best[1]+.02, best[2]+proud*cos(a));
+        }
+        // Boughs cradling an ornament from behind, each facing it so none
+        // touches it, so it sits in the green rather than in a gap.
+        const toward = new THREE.Quaternion(), spin = new THREE.Quaternion(), facing = new THREE.Euler();
+        const away = new THREE.Vector3(), normal = new THREE.Vector3(0, 0, 1);
+        function cradle(o, away, s, gap, color) {
+            toward.setFromUnitVectors(normal, away.clone().negate());
+            toward.multiply(spin.setFromAxisAngle(normal, rand()*2*PI));
+            facing.setFromQuaternion(toward, 'YXZ');
+            const at = away.clone().multiplyScalar(gap).add(o);
+            const e = rotation.makeRotationFromEuler(facing).elements;
+            if (cuts(at.x, at.y, at.z, e, s*.83, s, o)) return;
+            needle(color, at.x, at.y, at.z, s*.83, s, 1, facing.z, facing.y, facing.x);
+        }
+        // A backing of boughs on the tree's dark core behind the snow globe, so
+        // looking in at it shows green all round rather than the inside of the tree.
+        const toGlobe = Math.atan2(globe.x-x, globe.z-z);
+        for (let i = 0; i < 70; i++) {
+            const py = globe.y-.38+rand()*.66, a = toGlobe+(rand()-.5)*1.1;
+            const core = 1.145*(4.33-py)/3.62;
+            spray([0x5f8650,0x689457,0x4f7444][i%3], core+.03+rand()*.12, a, py, .26+rand()*.14,
+                (rand()-.5)*3, rand()*.6-.3);
+        }
+        // The snow globe's nest, over its back and round its sides.
+        for (let i = 0; i < 34; i++) {
+            const u = rand(), phi = 2*PI*rand();
+            away.set(Math.sqrt(1-u*u)*cos(phi), Math.sqrt(1-u*u)*sin(phi), -u*.9+.12).normalize();
+            cradle(globeRoom, away, .24+rand()*.16, globe.radius+.035, [0x689457,0x5f8650,0x67855b][i%3]);
+        }
+        // Each bauble: sprays behind it toward the trunk and above, by its cap.
+        for (const o of ornaments.filter(o => o.bauble)) {
+            const a = Math.atan2(o.x-x, o.z-z);
+            for (let k = 0; k < 4; k++) {
+                const across = (rand()-.5)*1.6, rise = k === 3 ? .9 : rand()*.7-.25;
+                away.set(-sin(a)+across*cos(a), rise, -cos(a)-across*sin(a)).normalize();
+                cradle(o, away, .2+rand()*.12, o.radius+.006, [0x689457,0xb7bf89,0x67855b][k%3]);
+            }
+        }
+        // The tinsel: a rope of fine metallic strands radiating from its core,
+        // each twisted a different way so they catch the light by turns.
+        const along = new THREE.Vector3(), side = new THREE.Vector3(), strand = new THREE.Vector3();
+        const up = new THREE.Vector3(0, 1, 0), twist = new THREE.Quaternion(), lie = new THREE.Euler();
+        for (let i = 1; i < drape.length-1; i++) {
+            const p = drape[i];
+            if (!clear(p.x, p.y, p.z, globe.radius+.06)) continue;
+            along.subVectors(drape[i+1], drape[i-1]).normalize();
+            side.crossVectors(along, up).normalize();
+            for (let k = 0; k < 4; k++) {
+                const length = .035+rand()*.025;
+                strand.copy(side).applyAxisAngle(along, rand()*2*PI);
+                toward.setFromUnitVectors(up, strand).premultiply(twist.setFromAxisAngle(strand, rand()*PI));
+                lie.setFromQuaternion(toward, 'YXZ');
+                tinsel([0xf2d48c,0xe6c070,0xfff0c8,0xd9b060][(i+k)%4], p.x+strand.x*length*.5,
+                    p.y+strand.y*length*.5, p.z+strand.z*length*.5, .0045, length, 1, lie.z, lie.y, lie.x);
             }
         }
         const topper = new THREE.Mesh(starGeometry(), new THREE.MeshPhongMaterial({
@@ -561,16 +1171,79 @@ export function buildRoom(scene, bulb, candle, texture) {
                 satin(trim, px, h/2+.02, pz, .056, h+.04, w+.025, 0, yaw);
                 satin(trim, px, h/2+.02, pz, w+.025, h+.045, .056, 0, yaw);
             }
-            const top = h+(round ? .04 : .03);
-            const along = new THREE.Vector2(cos(yaw), -sin(yaw));
-            for (const side of [-1,1]) {
-                ribbon(trim, px+side*.075*along.x, top+.05, pz+side*.075*along.y, .2, .09, .21, side*.5, yaw);
-                // Tails fall from the knot across the lid.
-                satin(trim, px+side*.06*along.y, top+.004, pz-side*.06*along.x+.04, .04, .008, .16, 0, yaw+side*.5);
-            }
-            oval(trim === gold ? 0xd9a441 : 0xb3101a, px, top+.045, pz, .06, .05, .06);
+            // Small boxes get a smaller bow.
+            const k = lidBowScale*Math.min(1, Math.max(.5, w/.36));
+            lidBow(trim === gold ? 0xe8b866 : 0xb10d1d, px, h+(round ? .04 : .03), pz, k, k, k, 0, yaw);
         });
+        seed = rest;
     }
+    // Candy canes tucked into the wreath and hung from the garlands, sparingly.
+    function candyCanes() {
+        // Along the wreath, each hook leading round the ring.
+        for (const angle of [.42, 2.72, 1.57]) {
+            cane(0xffffff, .65*cos(angle+.16), 3.57+.65*sin(angle+.16), .93, .2, .2, .2, angle);
+        }
+        for (const side of [-1,1]) {
+            cane(0xffffff, side*.44, 2.27, 1.62, .17, .17, .17, side*.08);
+            cane(0xffffff, side*1.86, 1.78, 1.47, .17, .17, .17, side*.12);
+        }
+        for (const x of [-4.25, -2.75]) cane(0xffffff, x, 4.16, .76, .18, .18, .18, x > -3.5 ? .08 : -.08);
+        cane(0xffffff, -5.98, 2.44, .7, .14, .14, .14, .05);
+    }
+
+    // The snow globe ornament: a glass ball on a gilt cap, hung by a ribbon,
+    // with a snowman and a little fir standing on a drift inside. The scene
+    // animates the flakes; the glass is drawn after them so they show through.
+    function snowGlobe() {
+        const { x, y, z, radius: r } = CHRISTMAS.globe;
+        // Snow fills the bottom of the ball, banked against the glass, its top gently domed.
+        const bank = [];
+        for (let i = 0; i <= 12; i++) {
+            const a = PI-i/12*(PI-1.88);
+            bank.push(new THREE.Vector2(.97*r*sin(a), .97*r*cos(a)));
+        }
+        const rim = bank[bank.length-1];
+        for (let i = 1; i <= 10; i++) {
+            const f = i/10;
+            bank.push(new THREE.Vector2(rim.x*(1-f), rim.y+(.2*r)*Math.sin(f*PI/2)));
+        }
+        const drift = new THREE.Mesh(new THREE.LatheGeometry(bank, 48), new THREE.MeshLambertMaterial({
+            color: 0xe6edf7, side: THREE.DoubleSide,
+        }));
+        drift.position.set(x, y, z);
+        scene.add(drift);
+        const ground = y+rim.y+.2*r-.004;
+        const at = (dx, dy, dz) => [x+dx, ground+dy, z+dz];
+        // Snowman, facing out of the tree.
+        const sx = -.018;
+        for (const [h, s] of [[.018, .028], [.055, .021], [.087, .016]]) icing(0xfbfdff, ...at(sx, h, 0), 2*s);
+        for (const side of [-1,1]) berry(0x151112, ...at(sx+side*.0055, .091, .0145), .0045);
+        cone(0xf07a1c, ...at(sx, .087, .02), .007, .022, .007, 0, 0, PI/2);
+        for (const h of [.044, .058, .072]) berry(0x151112, ...at(sx, h, h < .05 ? .026 : .02), .005);
+        velvet(0xc0121e, ...at(sx, .071, 0), .042, .011, .042);
+        satin(0xc0121e, ...at(sx+.012, .06, .014), .008, .024, .004, .2);
+        paint(0x151112, ...at(sx, .1, 0), .036, .004, .036);
+        paint(0x151112, ...at(sx, .112, 0), .022, .022, .022);
+        for (const side of [-1,1]) tube(0x4a2e1c, ...at(sx+side*.03, .062, 0), .003, .045, .003, -side*1.05);
+        // A small fir beside him.
+        cone(0x1f5a32, ...at(.045, .03, -.02), .034, .06, .034);
+        cone(0x2a6b3c, ...at(.045, .055, -.02), .024, .042, .024);
+        // The glass, then its cap and the ribbon it hangs from.
+        const glass = new THREE.Mesh(new THREE.SphereGeometry(r, 48, 32), new THREE.MeshPhongMaterial({
+            color: 0xdbe8ff, transparent: true, opacity: .14, depthWrite: false,
+            envMap: reflection, combine: THREE.AddOperation, reflectivity: .3, shininess: 160, specular: 0xffffff,
+        }));
+        glass.name = 'snow-globe';
+        glass.position.set(x, y, z);
+        glass.renderOrder = .5;
+        scene.add(glass);
+        brass(gold, x, y+r*.97, z, .07, .03, .07);
+        brass(gold, x, y+r+.018, z, .05, .012, .05);
+        ribbon(gold, x, y+r+.04, z, .05, .05, .05);
+        satin(0xb10d1d, x, y+r+.13, z-.03, .014, .17, .004, 0, 0, -.2);
+        return glass;
+    }
+
     function poinsettia(x, y, z, s) {
         brass(0xd8a64a, x, y+.09*s, z, .24*s, .18*s, .24*s);
         brass(gold, x, y+.18*s, z, .27*s, .025*s, .27*s);
@@ -586,7 +1259,7 @@ export function buildRoom(scene, bulb, candle, texture) {
                 leaf(layer ? 0xd0121e : 0xb30d18, x, y+(.22+.025*layer)*s, z, l, 1, l, .3+.25*layer+rand()*.15, a);
             }
         }
-        for (let i = 0; i < 6; i++) berry(i%2 ? 0xe2c23a : 0x6a8a2a, x+(rand()-.5)*.04*s, y+.26*s, z+(rand()-.5)*.04*s, .018*s);
+        for (let i = 0; i < 6; i++) holly(i%2 ? 0xe2c23a : 0x6a8a2a, x+(rand()-.5)*.04*s, y+.26*s, z+(rand()-.5)*.04*s, .018*s);
     }
 
     // A walnut bookcase left of the window: books, a lantern, a picture and
@@ -658,37 +1331,67 @@ export function buildRoom(scene, bulb, candle, texture) {
         for (let i = 0; i <= 14; i++) greenery(x-w/2+i*w/14, h+.1, z+d/2, i);
     }
 
-    function nutcracker(x, y, z, jacket, trousers, hat, yaw) {
-        const at = (dx, dy, dz) => [x+dx*cos(yaw)+dz*sin(yaw), y+dy, z-dx*sin(yaw)+dz*cos(yaw)];
+    // A painted wooden nutcracker. A guard wears a plain tall hat; a king a
+    // gold crown, a long white beard and a sceptre; a soldier a tall bearskin
+    // with a badge and a red plume.
+    function nutcracker(x, y, z, jacket, trousers, hat, yaw, style = 'guard', stand = 0x1f5a36, k = 1) {
+        const at = (dx, dy, dz) => [x+k*(dx*cos(yaw)+dz*sin(yaw)), y+k*dy, z+k*(-dx*sin(yaw)+dz*cos(yaw))];
+        // The parts at the figure's scale.
+        const size = part => (color, px, py, pz, w, h = w, d = w, ...turn) => part(color, px, py, pz, w*k, h*k, d*k, ...turn);
+        const s = Object.fromEntries(Object.entries(carved).map(([name, part]) => [name, size(part)]));
         const skin = 0xf0c7a0;
-        paint(0x1f5a36, ...at(0,.016,0), .16, .032, .16);
-        brass(gold, ...at(0,.034,0), .165, .006, .165);
+        s.paint(stand, ...at(0,.016,0), .16, .032, .16);
+        s.brass(gold, ...at(0,.034,0), .165, .006, .165);
         for (const side of [-1,1]) {
-            paint(0x151112, ...at(side*.028,.075,.004), .044, .08, .05);
-            paint(trousers, ...at(side*.026,.16,0), .04, .11, .04);
+            s.paint(0x151112, ...at(side*.028,.075,.004), .044, .08, .05);
+            s.paint(trousers, ...at(side*.026,.16,0), .04, .11, .04);
         }
-        paint(jacket, ...at(0,.28,0), .11, .15, .1);
-        paint(0x151112, ...at(0,.215,0), .114, .018, .104);
-        lacquer(gold, ...at(0,.215,.052), .022, .02, .006, 0, yaw);
-        for (const dy of [.245,.28,.315]) berry(gold, ...at(0,dy,.05), .014);
+        s.paint(jacket, ...at(0,.28,0), .11, .15, .1);
+        s.paint(0x151112, ...at(0,.215,0), .114, .018, .104);
+        s.lacquer(gold, ...at(0,.215,.052), .022, .02, .006, 0, yaw);
+        for (const dy of [.245,.28,.315]) s.berry(gold, ...at(0,dy,.05), .014);
         for (const side of [-1,1]) {
-            berry(gold, ...at(side*.058,.345,0), .04, .016, .04);
-            paint(jacket, ...at(side*.068,.28,.004), .03, .13, .03);
-            berry(skin, ...at(side*.068,.208,.01), .03);
+            s.berry(gold, ...at(side*.058,.345,0), .04, .016, .04);
+            s.paint(jacket, ...at(side*.068,.28,.004), .03, .13, .03);
+            s.berry(skin, ...at(side*.068,.208,.01), .03);
         }
-        brass(gold, ...at(.068,.26,.03), .008, .2, .008);
-        paint(skin, ...at(0,.39,0), .082, .09, .082);
-        icing(0xffffff, ...at(0,.362,.024), .086, .06, .05);
-        icing(0xffffff, ...at(0,.392,.038), .05, .016, .02);
+        if (style === 'king') {
+            s.brass(gold, ...at(.068,.3,.03), .01, .28, .01);
+            s.berry(gold, ...at(.068,.45,.03), .032);
+            s.berry(0xc0121e, ...at(.068,.475,.03), .014);
+        } else {
+            s.brass(gold, ...at(.068,.26,.03), .008, .2, .008);
+        }
+        s.paint(skin, ...at(0,.39,0), .082, .09, .082);
+        s.icing(0xffffff, ...at(0,.362,.024), .086, .06, .05);
+        s.icing(0xffffff, ...at(0,.392,.038), .05, .016, .02);
         for (const side of [-1,1]) {
-            berry(0x151112, ...at(side*.017,.408,.04), .012);
-            berry(0xe07a74, ...at(side*.026,.393,.036), .018);
+            s.berry(0x151112, ...at(side*.017,.408,.04), .012);
+            s.berry(0xe07a74, ...at(side*.026,.393,.036), .018);
         }
-        berry(skin, ...at(0,.397,.044), .02);
-        paint(hat, ...at(0,.49,0), .088, .13, .088);
-        brass(gold, ...at(0,.43,0), .092, .016, .092);
-        brass(gold, ...at(0,.555,0), .092, .006, .092);
-        icing(0xffffff, ...at(0,.575,0), .035, .045, .035);
+        s.berry(skin, ...at(0,.397,.044), .02);
+        if (style === 'king') {
+            s.icing(0xffffff, ...at(0,.335,.028), .09, .12, .06);
+            s.paint(0xa3101c, ...at(0,.468,0), .078, .06, .078);
+            s.brass(gold, ...at(0,.444,0), .094, .03, .094);
+            for (let k = 0; k < 6; k++) {
+                const a = k*PI/3;
+                s.cone(gold, ...at(.042*cos(a),.476,.042*sin(a)), .018, .036, .018);
+            }
+            s.berry(0xc0121e, ...at(0,.446,.048), .016);
+            s.berry(gold, ...at(0,.505,0), .024);
+        } else if (style === 'soldier') {
+            s.paint(hat, ...at(0,.515,0), .1, .18, .1);
+            s.brass(gold, ...at(0,.432,0), .103, .012, .103);
+            s.lacquer(gold, ...at(0,.505,.05), .032, .036, .006, 0, yaw);
+            s.icing(0xc0121e, ...at(.034,.6,0), .028, .075, .028);
+            for (const side of [-1,1]) s.brass(gold, ...at(side*.04,.4,.01), .006, .05, .006);
+        } else {
+            s.paint(hat, ...at(0,.49,0), .088, .13, .088);
+            s.brass(gold, ...at(0,.43,0), .092, .016, .092);
+            s.brass(gold, ...at(0,.555,0), .092, .006, .092);
+            s.icing(0xffffff, ...at(0,.575,0), .035, .045, .035);
+        }
     }
 
     // The gingerbread house: cookie walls with iced eaves, gumdrops, a door
@@ -766,12 +1469,13 @@ export function buildRoom(scene, bulb, candle, texture) {
         }
         gift(0xffffff, x, .961, z+.04, w-.5, .006, .34);
         gift(0xffffff, x, .9, front+.046, w-.5, .12, .004);
-        gingerbread(x, .964, z+.02);
-        nutcracker(x-.72, .964, z+.05, 0xb3121f, 0xf3ead8, 0x151112, .25);
+        // The gingerbread house furthest left, then the two nutcrackers.
+        gingerbread(x-.6, .964, z+.02);
+        nutcracker(x+.12, .964, z+.05, 0xb3121f, 0xf3ead8, 0x151112, .1);
         nutcracker(x+.72, .964, z+.05, 0x22408a, 0xb3121f, 0xa3101c, -.25);
         for (let i = 0; i <= 10; i++) {
             const gx = x-.5+i*.1;
-            if (Math.abs(gx-x) > .34) greenery(gx, 1.0, z-.12, i);
+            if (Math.abs(gx-x+.6) > .36 && Math.abs(gx-x-.12) > .1) greenery(gx, 1.0, z-.12, i);
         }
     }
 
@@ -813,7 +1517,7 @@ export function buildRoom(scene, bulb, candle, texture) {
             const a = (i-4)*.32;
             leaf(i%3 ? 0x24562d : 0x31683a, x, y+h/2+.17, z+.08, .17, 1, .17, PI/2+a, 0, PI/2);
         }
-        for (let i = 0; i < 5; i++) berry(0xc4101c, x+(i-2)*.028, y+h/2+.24+.012*(i%2), z+.13, .03);
+        for (let i = 0; i < 5; i++) holly(0xa50e18, x+(i-2)*.028, y+h/2+.24+.012*(i%2), z+.13, .03);
     }
 
     room();
@@ -824,7 +1528,9 @@ export function buildRoom(scene, bulb, candle, texture) {
     bookcase();
     sideboard();
     painting(7.3, 2.36);
+    candyCanes();
+    const globe = snowGlobe();
     batches.forEach(make => make());
     boards.build(scene);
-    return { char, steam, frost, picture, reflection, timber: oak };
+    return { char, steam, frost, picture, reflection, timber: oak, drawn, globe };
 }
