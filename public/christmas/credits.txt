@@ -12,12 +12,14 @@ knit: https://polyhaven.com/a/knitted_fleece
 embers: derived from https://polyhaven.com/a/pine_bark
 velour: https://polyhaven.com/a/velour_velvet
 velvet and tufted: procedural seams and nap over https://polyhaven.com/a/velour_velvet
-plaster: https://polyhaven.com/a/rough_plaster_03
 herringbone: https://polyhaven.com/a/poly_wool_herringbone
 
 tartan, rug, brocade, cranberry, spruce-knit, paper and dusk: procedurally drawn for this scene.
 monograms: A, C, M and P rendered with DejaVu Serif Bold and a thread pattern.
 fur: procedural layers of fine, swept guard hairs and undercoat.
+plaster: procedural limewash with mottling, trowel strokes and fine grain.
+painting: a snowy cottage at dusk, generated for this scene with an image model
+(Google Gemini image generation).
 
 Moon: NASA's Scientific Visualization Studio, CGI Moon Kit, LROC color map
 (NASA/GSFC/Arizona State University), projected and shaded for the window.

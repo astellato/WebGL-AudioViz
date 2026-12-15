@@ -11,17 +11,55 @@ const settings = CHRISTMAS.mouse;
 const { sin, cos, PI } = Math;
 // Along the front of the hearth, clear of the table legs and the presents.
 const spots = [[-2.32,2.38], [1.46,2.74], [-.65,1.96], [1.32,2.14], [-1.57,2.61]];
+// Where it hides between outings, each with the route there from the rug:
+// off stage to the left or the right, or round the right of the tree to the
+// floor behind it, clear of the presents.
+export const hides = [
+    [[-9.5,2.5]],
+    [[10,2.6]],
+    [[6,2.35], [5.95,.42], [4.4,.3]],
+];
 
 export class MouseRun {
-    constructor() {
+    constructor(random = Math.random) {
+        this.random = random;
+        this.hidden = true;
         this.rest = settings.firstRest;
-        this.spot = 0;
+        this.hide = hides[Math.floor(random()*hides.length)];
+        [this.x,this.z] = this.hide[this.hide.length-1];
+        this.spot = Math.floor(random()*spots.length);
         this.progress = 1;
-        [this.x,this.z] = spots[0];
-        this.yaw = 0;
+        this.yaw = PI;
         this.stride = 0;
         this.lift = 0;
         this.time = 0;
+        this.legs = [];
+    }
+
+    // The legs of the next run: out of hiding to a spot, on to the next spot,
+    // or away to a hiding place.
+    plan() {
+        if (this.hidden) {
+            const [low,high] = settings.visits;
+            this.visits = low+Math.floor(this.random()*(high-low+1));
+            const back = this.hide.slice(0,-1).reverse().map(point => [point,0]);
+            return [...back, [spots[this.spot],.24]];
+        }
+        if (this.visits <= 0) {
+            this.hide = hides[Math.floor(this.random()*hides.length)];
+            return this.hide.map((point,i) => [point,i ? 0 : .12]);
+        }
+        this.spot = (this.spot+1)%spots.length;
+        return [[spots[this.spot],.24]];
+    }
+
+    // A point the camera should see before the mouse sets off: the spot it is
+    // coming out to, the middle of its next dash, or where it starts for home.
+    peek() {
+        if (this.hidden) return spots[this.spot];
+        if (this.visits <= 0) return [this.x,this.z];
+        const [x,z] = spots[(this.spot+1)%spots.length];
+        return [(this.x+x)/2,(this.z+z)/2];
     }
 
     update(beat, loudness, dt, inView = true) {
@@ -30,35 +68,65 @@ export class MouseRun {
             this.rest -= dt;
             const accent = beat?.onBeat && beat.strength >= settings.strength && loudness >= settings.loudness;
             if (!inView || this.rest > 0 || !accent) return;
-            this.spot = (this.spot+1)%spots.length;
-            this.progress = 0;
-            this.startYaw = this.yaw;
-            this.elapsed = 0;
+            this.legs = this.plan();
+            this.hidden = false;
+            this.startLeg();
         }
-        const [x,z] = spots[(this.spot+spots.length-1)%spots.length];
-        const [endX,endZ] = spots[this.spot];
+        const [endX,endZ] = this.to;
+        const [x,z] = this.from;
         const dx = endX-x, dz = endZ-z;
         const distance = Math.hypot(dx,dz);
         this.elapsed += dt;
         this.progress = Math.min(1,this.elapsed*settings.speed/distance);
         const p = this.progress;
-        const t = p*p*(3-2*p);
+        // A leg that runs on into another keeps its pace through the join.
+        const more = this.legs.length > 0;
+        const t = this.first ? (more ? p*p*(1.5-.5*p) : p*p*(3-2*p)) : more ? p : p*(2-p);
         // Pivot toward the route as the hind legs push off. Keep the angle
         // continuous when the tangent crosses the negative X axis.
-        const slope = dz+.24*PI*cos(t*PI);
-        const heading = dx > 0 ? -Math.atan(slope/dx) : -PI-Math.atan(slope/dx);
+        const along = Math.atan2(dz,dx), arc = this.arc;
+        const slope = arc*PI*cos(t*PI)/Math.max(distance,1e-6);
+        const heading = -(along+Math.atan(slope));
         const turn = THREE.MathUtils.smoothstep(this.elapsed,0,settings.turnSeconds);
-        this.yaw = this.startYaw+(heading-this.startYaw)*turn;
-        this.x = x+dx*t;
-        this.z = z+dz*t+.24*sin(t*PI);
+        let target = heading;
+        while (target-this.startYaw > PI) target -= 2*PI;
+        while (target-this.startYaw < -PI) target += 2*PI;
+        this.yaw = this.startYaw+(target-this.startYaw)*turn;
+        // Sideways bow of the route, perpendicular to it.
+        const bow = arc*sin(t*PI);
+        this.x = x+dx*t-dz/Math.max(distance,1e-6)*bow;
+        this.z = z+dz*t+dx/Math.max(distance,1e-6)*bow;
         const phase = 2*PI*t*distance/settings.boundLength;
-        const drive = Math.min(1,5*p,5*(1-p));
+        const drive = Math.min(1,this.first ? 5*p : 1,this.legs.length ? 1 : 5*(1-p));
         this.stride = drive*sin(phase);
         this.lift = drive*(.5-.5*cos(phase));
         if (p === 1) {
-            this.stride = 0;
-            this.rest = settings.restSeconds;
+            if (this.legs.length) {
+                this.startLeg(false);
+                return;
+            }
+            this.stride = this.lift = 0;
+            if (this.to === this.hide[this.hide.length-1] && this.visits <= 0) {
+                this.hidden = true;
+                const [low,high] = settings.hideSeconds;
+                this.rest = low+this.random()*(high-low);
+                this.spot = Math.floor(this.random()*spots.length);
+            } else {
+                this.visits--;
+                this.rest = settings.restSeconds;
+            }
         }
+    }
+
+    startLeg(first = true) {
+        const [to,arc] = this.legs.shift();
+        this.from = [this.x,this.z];
+        this.to = to;
+        this.arc = arc;
+        this.first = first;
+        this.progress = 0;
+        this.elapsed = 0;
+        this.startYaw = this.yaw;
     }
 }
 
@@ -112,13 +180,22 @@ export function makeMouse(scene,fur) {
         details.setColorAt(index++,new THREE.Color(color));
     }
     detail(0xb96560,.102,-.028,0,.028,.024,.031);
-    const hairs = [];
+    const hairs = [], shades = [];
     for (const side of [-1,1]) {
         detail(0x160f0c,.036,.014,side*.049,.035,.037,.026);
         detail(0xffffff,.043,.022,side*.059,.009,.009,.009);
-        for (let i=-1; i<=1; i++) {
-            hairs.push(.08,-.028,side*.023, .054,-.025+i*.014,side*.084,
-                .054,-.025+i*.014,side*.084, .011+i*.017,-.032+i*.025,side*.127);
+        // Fine whiskers fanning from the muzzle, curving back and fading to nothing.
+        for (const i of [-1,-.35,.3,1]) {
+            const root = new THREE.Vector3(.079-.004*i,-.027+.004*i,side*.024);
+            const bend = new THREE.Vector3(.056,-.024+i*.013,side*.079);
+            const tip = new THREE.Vector3(.02+i*.014,-.03+i*.022,side*.115);
+            const curve = new THREE.QuadraticBezierCurve3(root,bend,tip);
+            for (let k=0; k<8; k++) {
+                for (const t of [k/8,(k+1)/8]) {
+                    hairs.push(...curve.getPoint(t).toArray());
+                    shades.push(.44,.39,.34,.62*(1-t)**1.3);
+                }
+            }
         }
     }
     // The last four instances form the moving ears and their pink linings.
@@ -126,8 +203,9 @@ export function makeMouse(scene,fur) {
     for (let i=0; i<4; i++) details.setColorAt(earStart+i,new THREE.Color(i%2 ? pink : 0x947565));
     const whiskers = new THREE.BufferGeometry();
     whiskers.setAttribute('position',new THREE.Float32BufferAttribute(hairs,3));
+    whiskers.setAttribute('color',new THREE.Float32BufferAttribute(shades,4));
     head.add(details,new THREE.LineSegments(whiskers,new THREE.LineBasicMaterial({
-        color: 0xffe6c6, transparent: true, opacity: .46, depthWrite: false,
+        vertexColors: true, transparent: true, depthWrite: false,
     })));
     const tailPath = new THREE.CatmullRomCurve3([
         new THREE.Vector3(), new THREE.Vector3(-.085,-.069,.017),
@@ -161,12 +239,13 @@ export function makeMouse(scene,fur) {
     return (beat,loudness,dt,camera) => {
         let inView = true;
         if (beat?.onBeat && run.progress === 1) {
-            const [x,z] = spots[(run.spot+1)%spots.length];
+            const [x,z] = run.peek();
             camera.updateMatrixWorld();
-            midpoint.set((run.x+x)/2,.12,(run.z+z)/2+.24).project(camera);
+            midpoint.set(x,.12,z).project(camera);
             inView = Math.abs(midpoint.x)<.9 && Math.abs(midpoint.y)<.94 && midpoint.z<1;
         }
         run.update(beat,loudness,dt,inView);
+        root.visible = !run.hidden;
         root.position.set(run.x,.029,run.z);
         root.rotation.y = run.yaw;
         const idle = run.progress === 1;
