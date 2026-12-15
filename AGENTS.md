@@ -166,7 +166,10 @@ installs it from a git tag and imports scenes by subpath, e.g.
   `audioSensitivity`, `outlineAbove`, `outlineBelow`), Audio Tunnel and Fairy
   Dust (`slowFrameSeconds`), Christmas Hearth (`textureUrl`, a function from
   surface name to URL; `painting` is optional, and a host that throws or
-  returns nothing for it gets a shader-painted picture instead). Add a knob
+  returns nothing for it gets a shader-painted picture instead; the stocking
+  names, the mug's glaze, the doily, the children's drawings and the candy
+  cane stripes are painted in code by
+  `ChristmasTrimmings.js`, so a host supplies no image for them). Add a knob
   when the TV needs a new adjustment, and keep the default equal to the web
   behaviour.
 - Releasing to the TV: merge, then tag `main` as `viz-vX.Y.Z` and push the tag.

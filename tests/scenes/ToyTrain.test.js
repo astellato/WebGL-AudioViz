@@ -1,7 +1,7 @@
 import { it, expect } from 'vitest';
 import * as THREE from 'three';
 import { TrainRun, makeTrain, trackCurve, trackRadius } from '../../scripts/scenes/ToyTrain.js';
-import { presentLayout } from '../../scripts/scenes/ChristmasRoom.js';
+import { presentLayout, bowRise } from '../../scripts/scenes/ChristmasRoom.js';
 import { CHRISTMAS } from '../../scripts/config.js';
 
 const settings = CHRISTMAS.train;
@@ -89,4 +89,12 @@ it('spaces the presents apart and keeps them off the track', () => {
             expect(gap).toBeGreaterThan(.05);
         }
     }
+});
+
+it('fills the oval with presents of many sizes, all low enough to sit under the boughs', () => {
+    const inside = presentLayout().filter(p => trackRadius(p.x, p.z) < 1);
+    expect(inside.length).toBeGreaterThanOrEqual(20);
+    const widths = inside.map(p => p.w);
+    expect(Math.max(...widths)-Math.min(...widths)).toBeGreaterThan(.2);
+    for (const p of inside) expect(p.h+bowRise).toBeLessThan(CHRISTMAS.tree.boughs);
 });
