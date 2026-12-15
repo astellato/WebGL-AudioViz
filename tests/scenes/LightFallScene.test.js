@@ -9,7 +9,7 @@ vi.mock('../../scripts/PostProcessHandler.js', () => ({
 
 import * as THREE from 'three';
 import { LightFallScene, lightFallSceneDefinition } from '../../scripts/scenes/LightFallScene.js';
-import { canyonPoint } from '../../scripts/scenes/LightFallField.js';
+import { canyonPoint, canyonTangent } from '../../scripts/scenes/LightFallField.js';
 
 const fakeAudio = () => ({
   getRelativeTotal: () => 0,
@@ -42,6 +42,33 @@ it('builds and updates on silent audio without NaN', () => {
   scene.update(fakeAudio(), fakeBeats(), 0.016);
   for (const m of scene.photonMesh.instanceMatrix.array) {
     expect(Number.isFinite(m)).toBe(true);
+  }
+});
+
+it('lays each photon on its trail, stretched along it and turned to the camera', () => {
+  const scene = makeScene();
+  scene.activate();
+  scene.update(fakeAudio(), fakeBeats(), 1 / 60);
+  const { track, s, count } = scene.photonState;
+  const matrix = new THREE.Matrix4();
+  const at = new THREE.Vector3(), turn = new THREE.Quaternion(), size = new THREE.Vector3();
+  const p = { x: 0, y: 0, z: 0 }, t = { x: 0, y: 0, z: 0 };
+  for (let i = 0; i < count; i += 37) {
+    matrix.fromArray(scene.photonMesh.instanceMatrix.array, i * 16);
+    matrix.decompose(at, turn, size);
+    canyonPoint(scene.field, track[i], s[i], p);
+    canyonTangent(scene.field, track[i], s[i], t);
+    expect(at.distanceTo(new THREE.Vector3(p.x, p.y, p.z))).toBeLessThan(1e-5);
+    // A rotation and a scale only, the narrow side across the trail.
+    expect(matrix.determinant()).toBeGreaterThan(0);
+    expect(size.x).toBeCloseTo(0.06, 5);
+    expect(size.y).toBeGreaterThan(size.x);
+    const along = new THREE.Vector3(0, 1, 0).applyQuaternion(turn);
+    expect(along.dot(new THREE.Vector3(t.x, t.y, t.z))).toBeCloseTo(1, 5);
+    const facing = new THREE.Vector3(0, 0, 1).applyQuaternion(turn);
+    const toCamera = scene.camera.position.clone().sub(at);
+    expect(facing.dot(along)).toBeCloseTo(0, 5);
+    expect(facing.dot(toCamera)).toBeCloseTo(toCamera.length() * Math.sqrt(1 - (toCamera.dot(along) / toCamera.length()) ** 2), 4);
   }
 });
 

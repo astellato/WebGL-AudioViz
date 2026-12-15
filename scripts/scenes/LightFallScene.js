@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import { ThreeVisualizer } from './ThreeVisualizer.js';
 import { clamp, checkIsNan } from '../Utils.js';
 import {
-    createTrailField, canyonPoint, canyonTangent, canyonLateral,
+    createTrailField, canyonPoint, canyonLateral, canyonFrame,
     rippleAmount, advancePhotons,
 } from './LightFallField.js';
 import { createSurf, stepSurf } from './LightFallSurf.js';
@@ -210,9 +210,6 @@ class LightFallScene extends ThreeVisualizer {
         this._zAxis = new THREE.Vector3();
         this._xAxis = new THREE.Vector3();
         this._view = new THREE.Vector3();
-        this._basis = new THREE.Matrix4();
-        this._quat = new THREE.Quaternion();
-        this._scale = new THREE.Vector3();
         this._color = new THREE.Color();
 
         // camera surfs the mouth of the canyon, always looking at the horizon
@@ -359,8 +356,6 @@ class LightFallScene extends ThreeVisualizer {
             this.photonState.s[i] = (withinTrail + Math.random() * 0.1) % 1;
             this.photonState.speed[i] = 0.6 + Math.random() * 0.8;
         }
-
-        this._obj = new THREE.Object3D();
     }
 
     applyVariant(variant, index) {
@@ -431,6 +426,7 @@ class LightFallScene extends ThreeVisualizer {
 
         const colors = this.geomColor.array;
         const intensity = this.geomIntensity.array;
+        const matrices = this.photonMesh.instanceMatrix.array;
         const p = this._p;
         const p2 = this._p2;
         const lat = this._lat;
@@ -442,8 +438,7 @@ class LightFallScene extends ThreeVisualizer {
             const s = state.s[i];
             const q = field.spectral[track];
 
-            canyonPoint(field, track, s, p);
-            canyonLateral(field, track, s, lat);
+            canyonFrame(field, track, s, p, tan, lat);
 
             if (ripple > 0.001) {
                 const off = rippleAmount(field, track, s, ripple, this.rippleTime);
@@ -466,8 +461,6 @@ class LightFallScene extends ThreeVisualizer {
                 tan.x = p2.x - cx; tan.y = p2.y - cy; tan.z = p2.z - cz;
                 const len = Math.hypot(tan.x, tan.y, tan.z) || 1;
                 tan.x /= len; tan.y /= len; tan.z /= len;
-            } else {
-                canyonTangent(field, track, s, tan);
             }
 
             // orient: local Y along the trail, local Z facing the (moving) camera
@@ -479,8 +472,6 @@ class LightFallScene extends ThreeVisualizer {
             if (this._zAxis.lengthSq() < 1e-6) this._zAxis.set(0, 0, 1);
             this._zAxis.normalize();
             this._xAxis.crossVectors(this._yAxis, this._zAxis).normalize();
-            this._basis.makeBasis(this._xAxis, this._yAxis, this._zAxis);
-            this._quat.setFromRotationMatrix(this._basis);
 
             const band = spectrum[Math.min(spectrumMax, Math.max(0, Math.floor(q * spectrumMax)))];
             let brightness = 0.12 + band * 1.2 + relative * 0.5;
@@ -495,12 +486,15 @@ class LightFallScene extends ThreeVisualizer {
             brightness *= near * near * (3 - 2 * near);
 
             const stretch = 0.7 + relative * 0.8 + flash * 0.6 + brightness * 0.15;
-            this._scale.set(PHOTON_WIDTH, PHOTON_LENGTH * stretch, 1);
-            this._obj.position.copy(this._pos);
-            this._obj.quaternion.copy(this._quat);
-            this._obj.scale.copy(this._scale);
-            this._obj.updateMatrix();
-            this.photonMesh.setMatrixAt(i, this._obj.matrix);
+            // The axes are orthonormal, so the instance matrix is just them,
+            // scaled, and the position: what compose() would build, without
+            // the round trip through a quaternion.
+            const width = PHOTON_WIDTH, length = PHOTON_LENGTH * stretch;
+            const x = this._xAxis, y = this._yAxis, z = this._zAxis, o = i * 16;
+            matrices[o] = x.x * width; matrices[o + 1] = x.y * width; matrices[o + 2] = x.z * width; matrices[o + 3] = 0;
+            matrices[o + 4] = y.x * length; matrices[o + 5] = y.y * length; matrices[o + 6] = y.z * length; matrices[o + 7] = 0;
+            matrices[o + 8] = z.x; matrices[o + 9] = z.y; matrices[o + 10] = z.z; matrices[o + 11] = 0;
+            matrices[o + 12] = p.x; matrices[o + 13] = p.y; matrices[o + 14] = p.z; matrices[o + 15] = 1;
 
             const baseColor = this.trailPalette[track % this.trailPalette.length];
             this._color.copy(baseColor).lerp(this._photonTint, 0.2 + Math.min(0.25, brightness * 0.2));
