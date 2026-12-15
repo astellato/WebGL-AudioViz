@@ -13,6 +13,28 @@ function room() {
 
 const audio = band => ({ getAverage: i => Number(i === band) });
 
+it('culls off-camera baubles and restores their transforms and colors when the camera returns', () => {
+    const scene = room();
+    const balls = scene.scene.children.find(o => o.isInstancedMesh && o.material.clearcoat === 1);
+    const count = balls.count;
+    const matrices = balls.instanceMatrix.array.slice(), colors = balls.instanceColor.array.slice();
+    const camera = new THREE.PerspectiveCamera(60, 1, .01, 100);
+    camera.position.set(CHRISTMAS.globe.x, CHRISTMAS.globe.y, 4.4);
+    scene.room.cull(camera);
+    expect(balls.count).toBeGreaterThan(0);
+    expect(balls.count).toBeLessThan(count);
+    camera.position.z = -10;
+    scene.room.cull(camera);
+    expect(balls.visible).toBe(false);
+    camera.position.z = 30;
+    scene.room.cull(camera);
+    expect(balls.visible).toBe(true);
+    expect(balls.count).toBe(count);
+    expect(balls.instanceMatrix.array).toEqual(matrices);
+    expect(balls.instanceColor.array).toEqual(colors);
+    scene.dispose();
+});
+
 it('lets the upper mids lift the steam independently of the adjacent bands', () => {
     const scene = room();
     const { age, warmth } = scene.room.steam;
