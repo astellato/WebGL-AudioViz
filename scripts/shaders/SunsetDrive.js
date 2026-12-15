@@ -181,7 +181,17 @@ const terrainFragment = /* glsl */`
     }
 `;
 
+// The sky sits on the far plane and is drawn after the terrain, so the depth
+// test skips every pixel the ground already covers.
 const skyVertex = /* glsl */`
+    varying vec2 vUv;
+    void main() {
+        vUv = uv;
+        gl_Position = vec4(position.xy, 1.0, 1.0);
+    }
+`;
+
+const finishVertex = /* glsl */`
     varying vec2 vUv;
     void main() {
         vUv = uv;
@@ -311,7 +321,7 @@ const driveFinish = {
         uTime: { value: 0 },
         uResolution: { value: null },
     },
-    vertexShader: skyVertex,
+    vertexShader: finishVertex,
     fragmentShader: /* glsl */`
         uniform sampler2D tDiffuse;
         uniform float uChroma, uScan, uTime;
