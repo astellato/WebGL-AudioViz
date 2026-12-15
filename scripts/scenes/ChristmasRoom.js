@@ -1587,6 +1587,7 @@ export function buildRoom(scene, bulb, candle, texture) {
     candyCanes();
     const globe = snowGlobe();
     batches.forEach(make => make());
-    boards.build(scene);
+    // The tour always looks in from the front, so the nearest boards go first.
+    boards.build(scene, true);
     return { char, steam, frost, picture, reflection, timber: oak, drawn, globe, cull };
 }

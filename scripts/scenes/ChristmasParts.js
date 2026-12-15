@@ -46,9 +46,20 @@ export class PartKit {
         return geometry;
     }
 
-    build(parent) {
+    // nearFirst: for parts only ever seen from +z, like the room's woodwork.
+    // Merged with the furthest-forward faces first, the depth test skips the
+    // faces they hide (a panel's frame behind its raised field) instead of
+    // shading them and painting over them.
+    build(parent, nearFirst = false) {
         const meshes = [];
         for (const [material, parts] of this.parts) {
+            if (nearFirst) {
+                const front = new Map(parts.map(part => {
+                    part.computeBoundingBox();
+                    return [part, part.boundingBox.max.z];
+                }));
+                parts.sort((a, b) => front.get(b)-front.get(a));
+            }
             const mesh = new THREE.Mesh(mergeGeometries(parts), material);
             parts.forEach(part => part.dispose());
             parent.add(mesh);
