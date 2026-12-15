@@ -331,6 +331,7 @@ class ChristmasScene extends ThreeVisualizer {
             this.camera.fov = fov;
             this.camera.updateProjectionMatrix();
         }
+        this.room.cull(this.camera);
         this.updateMouse(beats,audio.getRelativeTotal?.() ?? 0,dt,this.camera);
     }
 

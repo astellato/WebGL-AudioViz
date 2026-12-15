@@ -134,18 +134,60 @@ function starGeometry() {
     return geometry;
 }
 
+// Three culls an InstancedMesh as a whole. A single visible berry can keep
+// hundreds more on the other side of the room in the draw. For dense models,
+// pack just the visible instances, preserving their order and original data.
+function cullBatch(mesh) {
+    const matrices = mesh.instanceMatrix.clone(), colors = mesh.instanceColor.clone();
+    const matrix = new THREE.Matrix4();
+    mesh.geometry.computeBoundingSphere();
+    const bounds = Array.from({ length: mesh.count }, (_, i) => {
+        mesh.getMatrixAt(i, matrix);
+        return mesh.geometry.boundingSphere.clone().applyMatrix4(matrix);
+    });
+    const slots = bounds.map((_, i) => i);
+    // A cached whole-mesh sphere computed from a partial draw would be stale.
+    mesh.frustumCulled = false;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    return frustum => {
+        let count = 0, changed = false;
+        for (let i = 0; i < bounds.length; i++) {
+            if (!frustum.intersectsSphere(bounds[i])) continue;
+            if (slots[count] !== i) {
+                mesh.instanceMatrix.copyAt(count, matrices, i);
+                mesh.instanceColor.copyAt(count, colors, i);
+                slots[count] = i;
+                changed = true;
+            }
+            count++;
+        }
+        mesh.count = count;
+        mesh.visible = count > 0;
+        if (changed) mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true;
+    };
+}
+
 export function buildRoom(scene, bulb, candle, texture) {
     let seed = 24;
     const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
     const pose = new THREE.Object3D();
-    function batch(geometry, material = new THREE.MeshPhongMaterial({ shininess: 28, specular: 0x251810 })) {
+    function batch(geometry, material = new THREE.MeshPhongMaterial({ shininess: 28, specular: 0x251810 }), order = 0) {
         const instances = [];
         batches.push(() => {
+            // The camera tours from the front (+Z). Draw overlapping cutouts
+            // near first so the depth buffer rejects the layers behind them.
+            if (material.alphaTest) instances.sort(([a], [b]) => b.elements[14]-a.elements[14]);
             const mesh = new THREE.InstancedMesh(geometry, material, instances.length);
+            mesh.renderOrder = order;
             instances.forEach(([matrix, color], i) => {
                 mesh.setMatrixAt(i, matrix);
                 mesh.setColorAt(i, new THREE.Color(color));
             });
+            // Testing thousands of two-triangle sprays costs more than drawing
+            // them. Start at the smallest berry mesh instead.
+            const triangles = (geometry.index ?? geometry.attributes.position).count/3;
+            if (triangles >= 80 && instances.length > 1) cullers.push(cullBatch(mesh));
             scene.add(mesh);
         });
         return (color, x, y, z, w, h = w, d = w, roll = 0, yaw = 0, pitch = 0) => {
@@ -157,6 +199,13 @@ export function buildRoom(scene, bulb, candle, texture) {
         };
     }
     const batches = [];
+    const cullers = [];
+    const projection = new THREE.Matrix4(), frustum = new THREE.Frustum();
+    function cull(camera) {
+        camera.updateMatrixWorld();
+        frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+        for (const update of cullers) update(frustum);
+    }
     const box = batch(new THREE.BoxGeometry());
     const oak = texture('oak');
     const knit = texture('knit');
@@ -255,7 +304,8 @@ export function buildRoom(scene, bulb, candle, texture) {
     const needle = batch(new THREE.PlaneGeometry(), new THREE.MeshLambertMaterial({
         map: spruce, alphaTest: .34, side: THREE.DoubleSide,
     }));
-    const winter = batch(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial({ map: spruce, alphaTest: .35 }));
+    // Outside the window: let the walls mask the forest, then fill in the sky.
+    const winter = batch(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial({ map: spruce, alphaTest: .35 }), 3);
     const velvet = batch(new THREE.CylinderGeometry(.5,.46,1,24),
         new THREE.MeshPhongMaterial({ map: texture('brocade'), specular: 0x432822 }));
     const cone = batch(new THREE.ConeGeometry(.5, 1, 9));
@@ -362,14 +412,17 @@ export function buildRoom(scene, bulb, candle, texture) {
             new THREE.MeshPhongMaterial({ map: parquet, shininess: 15, specular: 0x654331 }));
         floor.rotation.x = -PI/2;
         floor.position.z = 8;
+        // Shade the broad background surfaces only where the furnishings
+        // haven't already filled the depth buffer.
+        floor.renderOrder = 2;
         scene.add(floor);
         const plaster = texture('plaster');
         const wall = new THREE.MeshPhongMaterial({
             map: plaster, bumpMap: plaster, bumpScale: .038, color: 0xb69b77, specular: 0x090704,
         });
-        masonry(wall,4.875,4,-.12,14.25,8,.22,2.4);
-        masonry(wall,-8.375,4,-.12,7.25,8,.22,2.4);
-        masonry(wall,-3.5,6,-.12,2.5,3.8,.22,2.4);
+        masonry(wall,4.875,4,-.12,14.25,8,.22,2.4).renderOrder = 2;
+        masonry(wall,-8.375,4,-.12,7.25,8,.22,2.4).renderOrder = 2;
+        masonry(wall,-3.5,6,-.12,2.5,3.8,.22,2.4).renderOrder = 2;
         for (let i = -16; i <= 16; i++) {
             timber(0x9e7858,i*.7,.51,.04,.69,1.02,.12,0,.004);
             timber(0xc78652,i*.7+.34,.5,.11,.065,1,.06,0,.008);
@@ -384,6 +437,7 @@ export function buildRoom(scene, bulb, candle, texture) {
             new THREE.MeshLambertMaterial({ map: texture('rug') }));
         rug.rotation.x = -PI/2;
         rug.position.set(0,.026,3.83);
+        rug.renderOrder = 1;
         scene.add(rug);
         // Upholstered reading chair and cushion.
         shadow(-4.31, 2.2, 3.2, 2.7);
@@ -591,6 +645,7 @@ export function buildRoom(scene, bulb, candle, texture) {
         const sky = new THREE.Mesh(new THREE.PlaneGeometry(30,18),
             new THREE.MeshBasicMaterial({ map: texture('dusk') }));
         sky.position.set(-3.5,4,-9);
+        sky.renderOrder = 4;
         scene.add(sky);
         const moon = new THREE.Mesh(new THREE.PlaneGeometry(3.08,3.08), new THREE.ShaderMaterial({
             vertexShader: billboardVertex, fragmentShader: moonFragment,
@@ -708,6 +763,7 @@ export function buildRoom(scene, bulb, candle, texture) {
         const mesh = new THREE.Mesh(geometry,material);
         mesh.position.set(x,y,z);
         scene.add(mesh);
+        return mesh;
     }
 
     function hearth() {
@@ -1532,5 +1588,5 @@ export function buildRoom(scene, bulb, candle, texture) {
     const globe = snowGlobe();
     batches.forEach(make => make());
     boards.build(scene);
-    return { char, steam, frost, picture, reflection, timber: oak, drawn, globe };
+    return { char, steam, frost, picture, reflection, timber: oak, drawn, globe, cull };
 }
