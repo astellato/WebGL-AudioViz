@@ -70,7 +70,6 @@ scripts/
 tests/                Vitest specs; mirrors the scripts/ tree
 tools/                build plugins and the offline audio harness
 public/               static assets (audio, images) copied into dist/
-docs/superpowers/     specs/ and plans/ from the design-first workflow
 .github/workflows/    deploy.yml — builds dist/ and publishes to Pages
 ```
 
@@ -187,9 +186,6 @@ installs it from a git tag and imports scenes by subpath, e.g.
 - **Verify visual changes in the browser.** Start `npm run dev` (HTTPS) and
   look, rather than assuming a shader/scene renders correctly. The start overlay
   has a "PLAY DEFAULT MUSIC" path for testing without a mic.
-- **Follow the design-first flow for non-trivial work.** Specs live in
-  `docs/superpowers/specs/` and plans in `docs/superpowers/plans/`. Read the
-  relevant one first; write a new spec before building something substantial.
 - **Keep changes scoped.** Match surrounding style and don't reformat or
   "improve" unrelated code in the same change.
 
