@@ -14,16 +14,46 @@ export const FFT_SIZE = 2048;
 export const AUDIO_LEVELS = 6;
 
 export const CHRISTMAS = {
-    tourSeconds: 100,
+    tourSeconds: 127,
     attackSeconds: [.065, .105, .055],
     releaseSeconds: [.21, .32, .19],
     sweepSeconds: 1.65,
     sweepInterval: 1.5,
     sparkInterval: 0.65,
     steamResponse: .24,
+    // The mouse hides off stage or behind the tree. Now and then, on a loud
+    // accent, it comes out, darts between a few spots on the rug, then runs
+    // off to hide again and stays hidden a good while.
     mouse: {
-        restSeconds: 32, firstRest: 6, strength: .72, loudness: .68,
+        restSeconds: 14, firstRest: 6, strength: .72, loudness: .68,
         speed: 2.85, boundLength: .53, turnSeconds: .19, sniffSeconds: 5.3,
+        visits: [1, 3], hideSeconds: [60, 150],
+    },
+    // The tree stands in the middle of the toy train's oval, which clears the
+    // hearth on the left and the wainscot behind.
+    // boughs: the lowest needles hang no lower, so presents fit beneath them.
+    tree: { x: 3.85, z: 1.98, boughs: .62 },
+    // A snow globe ornament hung at the front of the tree, half way up; the
+    // flakes inside fall and swirl with the treble.
+    globe: {
+        x: 3.85, y: 2.3, z: 2.84, radius: .14, flakes: 70,
+        fall: [.012, .2], swirl: [.15, 2.6],    // metres and radians per second, silent to full treble
+    },
+    // The tour's frame never shows the back wall beyond these x: past the
+    // bookcase on the left, or short of the painting's far edge on the right.
+    tourBounds: [-7.15, 7.85],
+    train: {
+        radii: [1.76, 1.6],         // track oval, metres along x and z
+        wheelRadius: .041,          // the drivers turn once per beat at cruising speed
+        fallbackBpm: 112,           // until (or if) the host's analyzer reports a tempo
+        idleSpeed: .07,             // metres per second in silence
+        presenceSeconds: 1.6,       // how slowly the train notices music starting or stopping
+        speedSeconds: .6,           // how quickly the speed eases toward its target
+        surge: 1.1,                 // extra metres per second per unit of sudden bass
+        bassFloorSeconds: .6,       // the slow bass level a surge is measured against
+        puffsPerSecond: 3.4,        // steam at full vocal-range level
+        idlePuffsPerSecond: .25,
+        puffSeconds: 2.1,
     },
     snowCount: 650,
     variants: [

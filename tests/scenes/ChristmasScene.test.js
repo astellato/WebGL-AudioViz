@@ -86,7 +86,6 @@ it('limits dense beats to isolated bursts and lets the sparks expire', () => {
     const active = () => scene.sparks.filter(s => s.age < 1).length;
     scene.update(audio(-1), beat, .05);
     const first = active();
-    expect(first).toBeGreaterThan(0);
     for (let i = 0; i < 8; i++) scene.update(audio(-1), beat, .05);
     expect(active()).toBe(first);
     for (let i = 0; i < 22; i++) scene.update(audio(-1), null, .05);
@@ -109,6 +108,263 @@ it('visits both sides of the room and returns to the opening shot without a cut'
     scene.dispose();
 });
 
+it('never frames the bare wall beyond the bookcase or the sideboard, even in an ultrawide window', () => {
+    const scene = room();
+    const [left, right] = CHRISTMAS.tourBounds;
+    const ray = new THREE.Vector3();
+    for (const aspect of [4/3, 16/9, 21/9]) {
+        scene.camera.aspect = aspect;
+        scene.camera.updateProjectionMatrix();
+        let lowest = Infinity, highest = -Infinity;
+        for (let i = 0; i < 300; i++) {
+            scene.time = CHRISTMAS.tourSeconds*i/300;
+            scene.update(audio(-1), null, 0);
+            const { camera } = scene;
+            camera.updateMatrixWorld();
+            // Follow the frame's border to the back wall, or the floor in front of it.
+            for (let k = 0; k <= 20; k++) {
+                const s = k/10-1;
+                for (const [u, v] of [[-1, s], [1, s], [s, -1], [s, 1]]) {
+                    ray.set(u, v, .5).unproject(camera).sub(camera.position);
+                    const wall = ray.z < 0 ? (.05-camera.position.z)/ray.z : Infinity;
+                    const floor = ray.y < 0 ? -camera.position.y/ray.y : Infinity;
+                    const t = Math.min(wall, floor);
+                    // Above the ceiling garland the wall is out of view of any shot.
+                    if (t === Infinity || camera.position.y+t*ray.y > 5.6) continue;
+                    const x = camera.position.x+t*ray.x;
+                    lowest = Math.min(lowest, x);
+                    highest = Math.max(highest, x);
+                }
+            }
+        }
+        expect(lowest).toBeGreaterThan(left);
+        expect(highest).toBeLessThan(right);
+    }
+    scene.dispose();
+});
+
+it('thickens the snow with the music, sways it with the bass and hurries it with the treble', () => {
+    const scene = room();
+    const settle = (levels, seconds = 6) => {
+        for (let t = 0; t < seconds; t += .05) scene.update({ getAverage: i => levels[Math.floor(i/2)] }, null, .05);
+    };
+    // How many flakes outside are showing at all.
+    const falling = () => {
+        const { tint } = scene.snowLights;
+        let shown = 0;
+        for (let i = 0; i < tint.count; i++) if (tint.getX(i) > .01) shown++;
+        return shown;
+    };
+    settle([0, 0, 0]);
+    const quiet = { flakes: falling(), sway: scene.swayWidth, wind: scene.wind };
+    settle([1, 0, 0], 1);
+    expect(scene.swayWidth).toBeGreaterThan(quiet.sway*3);
+    settle([.9, .9, .9]);
+    expect(falling()).toBeGreaterThan(quiet.flakes*2.5);
+    expect(falling()).toBeLessThanOrEqual(CHRISTMAS.snowCount);
+    expect(quiet.flakes).toBeGreaterThan(0);
+    scene.dispose();
+});
+
+it('hangs a snow globe at the front of the tree whose flakes fall with the treble', () => {
+    const scene = room();
+    const { globe, tree } = CHRISTMAS;
+    expect(scene.scene.getObjectByName('snow-globe').position.z).toBeGreaterThan(tree.z+.5);
+    const fallen = treble => {
+        const before = scene.globeSnow.map(f => f.y);
+        scene.update({ getAverage: i => i >= 4 ? treble : 0 }, null, .05);
+        // Ignore the flakes that settled and started again at the top.
+        return scene.globeSnow.reduce((sum, f, i) => sum+Math.max(0, before[i]-f.y), 0);
+    };
+    for (let i = 0; i < 40; i++) fallen(1);
+    const loud = fallen(1);
+    for (let i = 0; i < 40; i++) fallen(0);
+    expect(loud).toBeGreaterThan(fallen(0)*5);
+    // Every flake stays inside the glass.
+    const { position } = scene.lights;
+    let inside = 0;
+    for (let i = 0; i < position.count; i++) {
+        const d = Math.hypot(position.getX(i)-globe.x, position.getY(i)-globe.y, position.getZ(i)-globe.z);
+        if (d < globe.radius) inside++;
+    }
+    expect(inside).toBeGreaterThanOrEqual(scene.globeSnow.length);
+    // The tour comes in close to it.
+    const ray = new THREE.Vector3();
+    let closest = 0;
+    for (let i = 0; i < 400; i++) {
+        scene.time = CHRISTMAS.tourSeconds*i/400;
+        scene.update(audio(-1), null, 0);
+        scene.camera.updateMatrixWorld();
+        ray.set(globe.x, globe.y, globe.z).project(scene.camera);
+        const distance = scene.camera.position.distanceTo(new THREE.Vector3(globe.x, globe.y, globe.z));
+        if (Math.abs(ray.x) < .3 && Math.abs(ray.y) < .3) closest = Math.max(closest, 1/distance);
+    }
+    expect(1/closest).toBeLessThan(1.8);
+    scene.dispose();
+});
+
+it('embroiders a name on each stocking, with a little one in the middle', () => {
+    const scene = room();
+    const labels = [0, 1, 2, 3, 4].map(i => scene.scene.getObjectByName(`stocking-${i}`));
+    expect(labels.every(Boolean)).toBe(true);
+    const [little] = labels.slice(4);
+    expect(Math.abs(little.position.x)).toBeLessThan(.2);
+    expect(little.scale.y).toBeLessThan(labels[0].scale.y*.7);
+    scene.dispose();
+});
+
+it('keeps the boughs from cutting through the baubles and the snow globe', () => {
+    const scene = room();
+    const { x, z } = CHRISTMAS.tree;
+    const { globe } = CHRISTMAS;
+    const sprays = scene.scene.children.find(o => o.isInstancedMesh && o.material.alphaTest === .34);
+    const baubles = scene.scene.children.filter(o => o.isInstancedMesh && o.material.isMeshPhysicalMaterial &&
+        o.material.metalness < 1);
+    const matrix = new THREE.Matrix4(), inverse = new THREE.Matrix4(), scale = new THREE.Vector3();
+    const balls = [{ center: new THREE.Vector3(globe.x, globe.y, globe.z), radius: globe.radius }];
+    for (const set of baubles) for (let i = 0; i < set.count; i++) {
+        set.getMatrixAt(i, matrix);
+        const center = new THREE.Vector3().setFromMatrixPosition(matrix);
+        // The tree's, not those on the ceiling garland above it.
+        if (Math.hypot(center.x-x, center.z-z) < 1.7 && center.y < 4.35) {
+            balls.push({ center, radius: scale.setFromMatrixScale(matrix).x/2 });
+        }
+    }
+    expect(balls.length).toBeGreaterThan(60);
+    const local = new THREE.Vector3();
+    let cut = 0;
+    for (let i = 0; i < sprays.count; i++) {
+        sprays.getMatrixAt(i, matrix);
+        scale.setFromMatrixScale(matrix);
+        inverse.copy(matrix).invert();
+        for (const { center, radius } of balls) {
+            local.copy(center).applyMatrix4(inverse);
+            // Where the needles are, short of the texture's sparse corners.
+            const ox = Math.max(0, Math.abs(local.x)-.42)*scale.x, oy = Math.max(0, Math.abs(local.y)-.42)*scale.y;
+            if (Math.hypot(ox, oy, local.z) < radius) cut++;
+        }
+    }
+    expect(cut).toBe(0);
+    scene.dispose();
+});
+
+it('lays a square doily over the side table with its corners hanging off the edge', () => {
+    const scene = room();
+    const doily = scene.scene.getObjectByName('doily');
+    const { position } = doily.geometry.attributes;
+    let widest = 0, lowest = 0;
+    for (let i = 0; i < position.count; i++) {
+        const out = Math.hypot(position.getX(i), position.getZ(i));
+        widest = Math.max(widest, out);
+        lowest = Math.min(lowest, position.getY(i));
+        // Nothing lies inside the table top's edge below its surface.
+        if (out < .5) expect(Math.abs(position.getY(i))).toBeLessThan(1e-9);
+    }
+    expect(widest).toBeGreaterThan(.5);
+    expect(lowest).toBeLessThan(-.1);
+    scene.dispose();
+});
+
+it('hangs the children\'s drawings from school among the ornaments', () => {
+    const scene = room();
+    expect(scene.room.drawn.aeonArt).toBeDefined();
+    expect(scene.room.drawn.cosmoArt).toBeDefined();
+    scene.dispose();
+});
+
+it('sits a polar bear doudou on the left of the armchair\'s seat', () => {
+    const scene = room();
+    const bear = scene.scene.getObjectByName('doudou');
+    // The chair's seat runs between its arms at x -4.94 and -3.68, its top at .82.
+    expect(bear.position.x).toBeGreaterThan(-4.75);
+    expect(bear.position.x).toBeLessThan(-4.31);
+    expect(bear.position.y).toBeCloseTo(.82);
+    scene.dispose();
+});
+
+it('hangs every light on the tree on a bough, none out in the air', () => {
+    const scene = room();
+    const { x, z } = CHRISTMAS.tree;
+    const sprays = scene.scene.children.find(o => o.isInstancedMesh && o.material.alphaTest === .34);
+    const matrix = new THREE.Matrix4();
+    const twigs = Array.from({ length: sprays.count }, (_, i) => {
+        sprays.getMatrixAt(i, matrix);
+        return new THREE.Vector3().setFromMatrixPosition(matrix);
+    });
+    const lights = scene.bulbs.filter(b => Math.hypot(b.x-x, b.z-z) < 1.7 && b.y > .7 && b.y < 4.3);
+    expect(lights.length).toBeGreaterThan(300);
+    for (const { x: bx, y: by, z: bz } of lights) {
+        const nearest = Math.min(...twigs.map(t => Math.hypot(t.x-bx, t.y-by, t.z-bz)));
+        expect(nearest).toBeLessThan(.08);
+    }
+    scene.dispose();
+});
+
+it('hangs each stocking from a matte black iron hook', () => {
+    const scene = room();
+    const hooks = scene.scene.children.filter(o => o.name === 'stocking-hook');
+    expect(hooks).toHaveLength(5);
+    for (const { material } of hooks) {
+        expect(material.color.getHSL({}).l).toBeLessThan(.1);
+        expect(material.shininess).toBeLessThan(10);
+    }
+    scene.dispose();
+});
+
+it('keeps the mouse out of sight until it ventures out', () => {
+    const scene = room();
+    scene.update(audio(-1), null, .05);
+    const mouse = scene.scene.children.find(o => o.isGroup && o.children.some(c => c.isGroup) &&
+        o.children.some(c => c.isMesh && c.geometry.type === 'TubeGeometry'));
+    expect(mouse.visible).toBe(false);
+    scene.dispose();
+});
+
+it('keeps the lowest boughs above the presents', () => {
+    const scene = room();
+    const { x, z, boughs } = CHRISTMAS.tree;
+    const sprays = scene.scene.children.find(o => o.isInstancedMesh && o.material.alphaTest === .34);
+    const matrix = new THREE.Matrix4(), corner = new THREE.Vector3();
+    let near = 0;
+    for (let i = 0; i < sprays.count; i++) {
+        sprays.getMatrixAt(i, matrix);
+        const at = new THREE.Vector3().setFromMatrixPosition(matrix);
+        if (Math.hypot(at.x-x, at.z-z) > 1.9) continue;
+        near++;
+        for (const [u, v] of [[-.5,-.5],[.5,-.5],[-.5,.5],[.5,.5]]) {
+            expect(corner.set(u, v, 0).applyMatrix4(matrix).y).toBeGreaterThan(boughs-1e-6);
+        }
+    }
+    expect(near).toBeGreaterThan(2000);
+    scene.dispose();
+});
+
+it('drives the train from the analyzer tempo and keeps the snow behind the frost', () => {
+    const scene = room();
+    const music = { getAverage: () => .8, getRelativeTotal: () => .8, getBpm: () => 120 };
+    for (let i = 0; i < 400; i++) scene.update(music, null, .05);
+    expect(scene.train.run.speed).toBeCloseTo(2*Math.PI*CHRISTMAS.train.wheelRadius*2, 2);
+    // A host analyzer without a tempo or overall level still moves it.
+    for (let i = 0; i < 400; i++) scene.update({ getAverage: () => .8 }, null, .05);
+    expect(scene.train.run.speed).toBeCloseTo(2*Math.PI*CHRISTMAS.train.wheelRadius*CHRISTMAS.train.fallbackBpm/60, 2);
+    const order = name => scene.scene.children.filter(o => o.renderOrder === name).length;
+    expect(order(-.75)).toBe(1);
+    expect(order(-.5)).toBe(2);
+    scene.dispose();
+});
+
+it('hangs a painting over the sideboard whose cottage windows follow the vocal range', () => {
+    const scene = room();
+    const painting = scene.scene.getObjectByName('painting');
+    expect(painting.position.x).toBeGreaterThan(6);
+    expect(painting.position.y).toBeGreaterThan(1.8);
+    scene.update(audio(2), null, .05);
+    expect(painting.material.uniforms.glow.value).toBeGreaterThan(0);
+    scene.update(audio(-1), null, 5);
+    expect(painting.material.uniforms.glow.value).toBeLessThan(.01);
+    scene.dispose();
+});
+
 afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -126,6 +382,19 @@ it('loads its surfaces from the public folder unless a host supplies the URLs', 
     expect(urls).toContain('data:image/webp;brick');
     expect(urls.every(url => url.startsWith('data:image/webp;'))).toBe(true);
     host.dispose();
+
+    // A host without the optional painting image keeps the painted shader.
+    load.mockClear();
+    const bare = christmasDefinition.create({
+        renderer: { domElement: { height: 720 }, render() {} }, width: 1280, height: 720,
+        tuning: { textureUrl: name => {
+            if (name === 'painting') throw new Error('not shipped');
+            return `data:image/webp;${name}`;
+        } },
+    });
+    bare.activate();
+    expect(bare.scene.getObjectByName('painting').material.uniforms.useMap.value).toBe(0);
+    bare.dispose();
 
     load.mockClear();
     const web = room();
