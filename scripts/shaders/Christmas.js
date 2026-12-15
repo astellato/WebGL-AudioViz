@@ -11,6 +11,18 @@ export const fireVertex = `
     }
 `;
 
+// The fire's layers in one draw, each vertex carrying its layer.
+export const fireLayersVertex = `
+    attribute float fireLayer;
+    varying vec2 vUv;
+    flat varying float layer;
+    void main() {
+        vUv = uv;
+        layer = fireLayer;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+    }
+`;
+
 // Keep the steam rooted at the rim and the lunar disc circular on oblique views.
 export const billboardVertex = `
     varying vec2 vUv;
@@ -274,7 +286,8 @@ export const shadowFragment = `
 
 export const fireFragment = `
     varying vec2 vUv;
-    uniform float flowTime, bass, layer;
+    flat varying float layer;
+    uniform float flowTime, bass;
     float hash(vec2 p) {
         vec3 q = fract(p.xyx * vec3(.1031,.1030,.0973));
         q += dot(q, q.yzx + 33.33);

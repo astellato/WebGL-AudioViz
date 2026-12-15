@@ -53,13 +53,7 @@ export class PartKit {
     build(parent, nearFirst = false) {
         const meshes = [];
         for (const [material, parts] of this.parts) {
-            if (nearFirst) {
-                const front = new Map(parts.map(part => {
-                    part.computeBoundingBox();
-                    return [part, part.boundingBox.max.z];
-                }));
-                parts.sort((a, b) => front.get(b)-front.get(a));
-            }
+            if (nearFirst) byFront(parts);
             const mesh = new THREE.Mesh(mergeGeometries(parts), material);
             parts.forEach(part => part.dispose());
             parent.add(mesh);
@@ -68,6 +62,38 @@ export class PartKit {
         this.parts.clear();
         return meshes;
     }
+}
+
+// Nearest first: what the camera, looking in from +z, sees in front.
+const byFront = parts => {
+    const front = new Map(parts.map(part => {
+        part.computeBoundingBox();
+        return [part, part.boundingBox.max.z];
+    }));
+    return parts.sort((a, b) => front.get(b)-front.get(a));
+};
+
+/**
+ * Static meshes sharing a material, as one mesh drawn once: each one's
+ * geometry baked where the mesh placed it (relative to its parent, where the
+ * result belongs), indexed as it was. `nearFirst` orders them as
+ * PartKit.build does; `groups` keeps a group per mesh, in the order given, so
+ * a part can still be found (a mesh with one material draws them all at once).
+ */
+export function mergeMeshes(meshes, { nearFirst = false, groups = false } = {}) {
+    const [{ material, renderOrder }] = meshes;
+    let parts = meshes.map(mesh => {
+        if (mesh.material !== material) throw new Error('mergeMeshes: the meshes must share one material');
+        mesh.updateMatrix();
+        const part = mesh.geometry.clone().applyMatrix4(mesh.matrix);
+        part.clearGroups();
+        return part;
+    });
+    if (nearFirst) parts = byFront(parts);
+    const merged = new THREE.Mesh(mergeGeometries(parts, groups), material);
+    merged.renderOrder = renderOrder;
+    parts.forEach(part => part.dispose());
+    return merged;
 }
 
 // A board with softened edges. Its texture coordinates are in metres divided
