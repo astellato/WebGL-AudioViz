@@ -156,8 +156,7 @@ class SunsetDriveScene extends ThreeVisualizer {
 
     configurePostProcess(handler) {
         handler.addRenderPass(this.scene, this.camera);
-        handler.addUnrealBloomPass(0.38, 0.45, 0.72);
-        handler.addOutputPass();
+        handler.addUnrealBloomOutputPass(0.38, 0.45, 0.72);
         this.finish = new ShaderPass(driveFinish);
         this.finish.uniforms.uResolution.value = new THREE.Vector2(1, 1);
         handler.addPass(this.finish);

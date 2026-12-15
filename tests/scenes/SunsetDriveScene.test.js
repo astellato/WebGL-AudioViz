@@ -3,6 +3,7 @@ import {
     sunsetDriveDefinition, spectrumEdges, columnLevels, terrainGeometry, roadCenter,
 } from '../../scripts/scenes/SunsetDriveScene.js';
 import { SUNSET_DRIVE } from '../../scripts/config.js';
+import { UnrealBloomOutputPass } from '../../scripts/OutputFusion.js';
 
 function makeScene(context = {}) {
     const renderer = { render() {}, getPixelRatio: () => 1, getSize: (target) => target.set(1280, 720) };
@@ -213,6 +214,15 @@ it('draws the sky last, on the far plane, so pixels the terrain covers are never
     expect(sky.material.vertexShader.replace(/\s+/g, '')).toContain('gl_Position=vec4(position.xy,1.0,1.0)');
     // The finish pass draws to the screen with no depth to test against.
     expect(scene.finish.material.vertexShader.replace(/\s+/g, '')).toContain('gl_Position=vec4(position.xy,0.0,1.0)');
+    scene.dispose();
+});
+
+it('converts for output in the bloom pass, not an OutputPass, and ends with the finish', () => {
+    const scene = makeScene();
+    const passes = scene.postProcess.composer.passes;
+    expect(passes.at(-1)).toBe(scene.finish);
+    expect(passes.some((pass) => pass.isOutputPass)).toBe(false);
+    expect(passes.filter((pass) => pass instanceof UnrealBloomOutputPass)).toHaveLength(1);
     scene.dispose();
 });
 

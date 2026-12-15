@@ -71,8 +71,8 @@ class BlobScene extends ThreeVisualizer {
         handler.addRGBShiftPass(0, 0);
         handler.addAfterImagePass();
         handler.addFXAAPass(); // smooths geometry edges now that MSAA is off
-        handler.addFilmGrainPass(NOISE_MAX, false);
-        handler.addOutputPass(); // sRGB conversion + tone mapping must come last
+        // grain, then the sRGB conversion + tone mapping, which must come last
+        handler.addFilmGrainOutputPass(NOISE_MAX, false);
         // passes added after the handler's constructor never saw setSize:
         // push the physical size through every target once
         handler.setSize(this.context.width, this.context.height, this.context.pixelRatio || 1);

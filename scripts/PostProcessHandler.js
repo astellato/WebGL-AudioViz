@@ -16,8 +16,10 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { LuminosityShader } from 'three/addons/shaders/LuminosityShader.js';
 import { SobelOperatorShader } from 'three/addons/shaders/SobelOperatorShader.js';
 import { FilmPass } from 'three/addons/postprocessing/FilmPass.js';
+import { FilmShader } from 'three/addons/shaders/FilmShader.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { outputAfter, UnrealBloomOutputPass } from './OutputFusion.js';
 
 class PostProcessHandler {
     constructor(_renderer, _width, _height, _pixelRatio){
@@ -99,9 +101,23 @@ class PostProcessHandler {
         this.composer.addPass(this.unrealBloomPass);
     }
 
+    // Bloom, then OutputPass's work: one full screen pass fewer than
+    // addUnrealBloomPass() and addOutputPass(), with the same picture.
+    addUnrealBloomOutputPass(strength, radius, threshold){
+        this.unrealBloomPass = new UnrealBloomOutputPass(new THREE.Vector2(this.width, this.height), strength, radius, threshold);
+        this.composer.addPass(this.unrealBloomPass);
+    }
+
     addFilmGrainPass(noiseIntensity, grayscale = false){
         this.filmPass = new FilmPass(noiseIntensity, grayscale);
         this.composer.addPass(this.filmPass);
+    }
+
+    // Film grain, then OutputPass's work: the end of a chain in one pass instead
+    // of addFilmGrainPass() and addOutputPass(), with the same picture.
+    addFilmGrainOutputPass(noiseIntensity, grayscale = false){
+        this.addFilmGrainPass(noiseIntensity, grayscale);
+        this.filmPass.material.fragmentShader = outputAfter(FilmShader).fragmentShader;
     }
 
     addOutputPass(){
