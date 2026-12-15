@@ -204,6 +204,18 @@ it('draws no more pixels than the budget and widens the lens on a tall screen', 
     tall.dispose();
 });
 
+it('draws the sky last, on the far plane, so pixels the terrain covers are never shaded', () => {
+    const scene = makeScene();
+    const sky = scene.scene.children.find((o) => o.isMesh && o !== scene.terrain);
+    expect(sky.renderOrder).toBeGreaterThan(scene.terrain.renderOrder);
+    expect(sky.material.depthTest).toBe(true);
+    expect(sky.material.depthWrite).toBe(false);
+    expect(sky.material.vertexShader.replace(/\s+/g, '')).toContain('gl_Position=vec4(position.xy,1.0,1.0)');
+    // The finish pass draws to the screen with no depth to test against.
+    expect(scene.finish.material.vertexShader.replace(/\s+/g, '')).toContain('gl_Position=vec4(position.xy,0.0,1.0)');
+    scene.dispose();
+});
+
 it('frees the spectrum history', () => {
     const scene = makeScene();
     let freed = false;
