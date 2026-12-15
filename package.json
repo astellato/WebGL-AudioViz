@@ -18,7 +18,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "audio:test": "node tools/audioharness/run.mjs"
+    "audio:test": "node tools/audioharness/run.mjs",
+    "bench": "node tools/scenebench/run.mjs"
   },
   "keywords": [],
   "peerDependencies": {
