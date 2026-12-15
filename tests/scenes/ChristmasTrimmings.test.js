@@ -1,6 +1,9 @@
 import { it, expect } from 'vitest';
-import { bowGeometry, caneGeometry, caneStripes, caneTurns } from '../../scripts/scenes/ChristmasTrimmings.js';
+import * as THREE from 'three';
+import { bowGeometry, caneGeometry, caneStripes, caneTurns, dropStraightRings } from '../../scripts/scenes/ChristmasTrimmings.js';
 import { bowRise, lidBowScale } from '../../scripts/scenes/ChristmasRoom.js';
+
+const { PI } = Math;
 
 const bounds = geometry => {
     geometry.computeBoundingBox();
@@ -26,6 +29,50 @@ it('hangs a candy cane from the crown of its hook', () => {
     const { min, max } = bounds(caneGeometry());
     expect(max.y).toBeCloseTo(.05, 2);
     expect(min.y).toBeLessThan(-1.1);
+});
+
+// Each ring a tube's triangles no longer use must be exactly what its kept
+// neighbours interpolate to where it sits.
+function droppedRingsInterpolate(tube) {
+    const ring = tube.parameters.radialSegments+1;
+    const kept = [...new Set(Array.from(tube.index.array, i => Math.floor(i/ring)))].sort((a, b) => a-b);
+    let dropped = 0;
+    for (let k = 1; k < kept.length; k++) {
+        for (let i = kept[k-1]+1; i < kept[k]; i++, dropped++) {
+            const t = (i-kept[k-1])/(kept[k]-kept[k-1]);
+            for (const name of ['position', 'normal', 'uv']) {
+                const { array, itemSize } = tube.attributes[name];
+                const at = (r, j) => array[r*ring*itemSize+j];
+                for (let j = 0; j < ring*itemSize; j++) {
+                    expect(at(i, j)).toBeCloseTo(at(kept[k-1], j)+(at(kept[k], j)-at(kept[k-1], j))*t, 5);
+                }
+            }
+        }
+    }
+    return { kept, dropped };
+}
+
+it('spends one quad per side on each straight run of a tube', () => {
+    const straight = dropStraightRings(new THREE.TubeGeometry(
+        new THREE.LineCurve3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(.3, 2, -.4)), 40, .1, 8));
+    expect(straight.index.count/3).toBe(16);
+    expect(droppedRingsInterpolate(straight).dropped).toBe(39);
+    const bend = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(
+        [new THREE.Vector3(0, 0, 0), new THREE.Vector3(1, 1, 0), new THREE.Vector3(2, 0, 1)]), 24, .1, 8);
+    expect(dropStraightRings(bend).index.count/3).toBe(24*8*2);
+});
+
+it('joins the rings along a cane\'s shaft and end, keeping the hook as it was', () => {
+    const cane = caneGeometry();
+    const { kept, dropped } = droppedRingsInterpolate(cane);
+    expect(dropped).toBeGreaterThan(50);
+    expect(cane.index.count/3).toBe((kept.length-1)*10*2);
+    // Every ring round the hook stays: 1 to 1+PI*hook along the cane.
+    const length = 1+PI*.2+.12;
+    for (let i = 0; i <= 96; i++) {
+        const s = i/96*length;
+        if (s > 1.01 && s < 1+PI*.2-.01) expect(kept).toContain(i);
+    }
 });
 
 it('stripes a cane mostly white, with a spiral of red', () => {

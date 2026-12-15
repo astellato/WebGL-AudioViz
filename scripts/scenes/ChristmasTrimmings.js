@@ -133,7 +133,48 @@ class CaneCurve extends THREE.Curve {
 // along the cane and round it, for the stripes.
 export function caneGeometry() {
     const curve = new CaneCurve();
-    return new THREE.TubeGeometry(curve, 96, .05, 10, false).translate(curve.hook, -1-curve.hook, 0);
+    return dropStraightRings(new THREE.TubeGeometry(curve, 96, .05, 10, false).translate(curve.hook, -1-curve.hook, 0));
+}
+
+// Whether ring `i` of a tube is what its kept neighbours `a` and `b` give
+// where it sits: position, normal and texture coordinates all.
+function between(attributes, ring, a, i, b) {
+    const t = (i-a)/(b-a);
+    for (const name of ['position', 'normal', 'uv']) {
+        const { array, itemSize } = attributes[name];
+        for (let j = 0; j < ring*itemSize; j++) {
+            const at = k => array[k*ring*itemSize+j];
+            if (Math.abs(at(i)-(at(a)+(at(b)-at(a))*t)) > 1e-6) return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Join the rings a tube spends on its straight runs. Rings there lie evenly
+ * spaced on the lines between their neighbours, with the same normals and
+ * stripes running along evenly, so one long quad per side gives the same
+ * surface. Vertices stay where they are; only the triangles change.
+ */
+export function dropStraightRings(tube) {
+    const { tubularSegments, radialSegments, closed } = tube.parameters;
+    if (closed) return tube;
+    const ring = radialSegments+1;
+    const kept = [0];
+    for (let i = 1; i < tubularSegments; i++) {
+        if (!between(tube.attributes, ring, kept.at(-1), i, i+1)) kept.push(i);
+    }
+    kept.push(tubularSegments);
+    const indices = [];
+    for (let k = 1; k < kept.length; k++) {
+        const from = ring*kept[k-1], to = ring*kept[k];
+        for (let j = 1; j <= radialSegments; j++) {
+            // TubeGeometry's own quad and winding, between kept rings.
+            indices.push(from+j-1, to+j-1, from+j, to+j-1, to+j, from+j);
+        }
+    }
+    tube.setIndex(indices);
+    return tube;
 }
 
 // A 2D canvas to paint a texture on, or null where there is no DOM (tests):
