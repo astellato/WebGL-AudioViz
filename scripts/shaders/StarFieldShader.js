@@ -76,12 +76,18 @@ const StarFieldShader = {
             vec2 id = floor(uv);
             
             vec3 col = vec3(0.);
-            
-            for(int y = -1; y <= 1; y++)
+
+            // A star sits within half a cell of its cell's centre and Star() is
+            // exactly zero beyond 0.2 of it, so only this cell and the three
+            // neighbours toward the nearest corner can light this point. The
+            // other five of the 3x3 neighbourhood would only add zeros.
+            vec2 toward = step(0.0, gridValue) * 2.0 - 1.0;
+
+            for(int y = 0; y <= 1; y++)
             {
-                for(int x = -1; x <= 1; x++)
+                for(int x = 0; x <= 1; x++)
                 {
-                    vec2 offset = vec2(x, y);
+                    vec2 offset = vec2(x, y) * toward;
                 
                     float n = rand(id+offset); // random between 0 and 1
                     float size = fract(n*345.32) + .15;
