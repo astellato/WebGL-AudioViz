@@ -2,8 +2,11 @@ import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('../../scripts/PostProcessHandler.js', () => ({
   PostProcessHandler: class {
-    setSize() {} render() {} addRenderPass() {} addUnrealBloomPass() {}
-    addOutputPass() {} addAfterImagePass() {}
+    chain = [];
+    setSize() {} render() {}
+    addRenderPass() { this.chain.push('render'); } addUnrealBloomPass() { this.chain.push('bloom'); }
+    addUnrealBloomOutputPass() { this.chain.push('bloom+output'); }
+    addOutputPass() { this.chain.push('output'); } addAfterImagePass() { this.chain.push('afterimage'); }
   },
 }));
 
@@ -28,6 +31,10 @@ const makeScene = (platformMobile = false) => new LightFallScene({
 it('keeps the scene id, name and five variants', () => {
   expect(lightFallSceneDefinition.id).toBe('lightfall');
   expect(lightFallSceneDefinition.variants).toHaveLength(5);
+});
+
+it('converts for output in the bloom pass, the last of its chain, not an OutputPass', () => {
+  expect(makeScene().postProcess.chain).toEqual(['render', 'bloom+output']);
 });
 
 it('applies a variant before build without throwing', () => {
