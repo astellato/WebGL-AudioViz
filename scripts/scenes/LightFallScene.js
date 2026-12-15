@@ -188,8 +188,7 @@ class LightFallScene extends ThreeVisualizer {
     configurePostProcess(handler) {
         handler.addRenderPass(this.scene, this.camera);
         // runs inside super(), before this.p is assigned -> use the default variant
-        handler.addUnrealBloomPass(VARIANTS[0].params.bloom, 0.7, 0.6);
-        handler.addOutputPass();
+        handler.addUnrealBloomOutputPass(VARIANTS[0].params.bloom, 0.7, 0.6);
         handler.setSize(this.context.width, this.context.height, this.context.pixelRatio || 1);
     }
 
