@@ -45,10 +45,14 @@ it('keeps drifting in silence and responds independently to bands and onsets', (
 
 it('holds its course through steady music and turns when the music changes', () => {
   const scene = makeScene();
+  // The heading a change turns to is random, and a climb comes back to a level
+  // heading through a shaft: pin the draw so the assertion is about the turn
+  // happening, not about which way it went.
+  scene.flight.random = () => 0.9;   // never a climb, so the turn stays level
   run(scene, 20, steady(0.2));
   expect(scene.flight.to).toBe('north');
   run(scene, 8, steady(0.9));
-  expect(scene.flight.to).not.toBe('north');
+  expect(['east', 'west']).toContain(scene.flight.to);
   scene.dispose();
 });
 
