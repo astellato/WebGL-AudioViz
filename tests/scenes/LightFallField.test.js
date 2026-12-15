@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   createTrailField, canyonPoint,
-  canyonTangent, canyonLateral, rippleAmount, advancePhotons,
+  canyonTangent, canyonLateral, canyonFrame, rippleAmount, advancePhotons,
 } from '../../scripts/scenes/LightFallField.js';
 
 describe('createTrailField', () => {
@@ -94,6 +94,25 @@ describe('canyon tangent and lateral frames', () => {
     canyonLateral(field, 2, 0.4, l);
     expect(len(l)).toBeCloseTo(1, 4);
     expect(t.x * l.x + t.y * l.y + t.z * l.z).toBeCloseTo(0, 4);
+  });
+});
+
+describe('canyonFrame', () => {
+  it('gives exactly the point, tangent and lateral of the separate calls', () => {
+    const field = createTrailField({ trailCount: 9, yOffset: 4.5 });
+    const p = { x: 0, y: 0, z: 0 }, t = { x: 0, y: 0, z: 0 }, l = { x: 0, y: 0, z: 0 };
+    const p0 = { x: 0, y: 0, z: 0 }, t0 = { x: 0, y: 0, z: 0 }, l0 = { x: 0, y: 0, z: 0 };
+    for (let i = 0; i < field.trailCount; i++) {
+      for (const s of [0, 0.013, 0.25, 0.5, 0.77, 0.999, 1]) {
+        expect(canyonFrame(field, i, s, p, t, l)).toBe(p);
+        canyonPoint(field, i, s, p0);
+        canyonTangent(field, i, s, t0);
+        canyonLateral(field, i, s, l0);
+        expect(p).toEqual(p0);
+        expect(t).toEqual(t0);
+        expect(l).toEqual(l0);
+      }
+    }
   });
 });
 
