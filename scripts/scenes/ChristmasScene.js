@@ -4,13 +4,14 @@
 */
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ThreeVisualizer } from './ThreeVisualizer.js';
 import { CHRISTMAS as settings } from '../config.js';
 import { buildRoom } from './ChristmasRoom.js';
 import { makeMouse } from './HearthMouse.js';
 import { makeTrain } from './ToyTrain.js';
 import {
-    fireVertex, fireFragment, candleFragment, glowVertex, glowFragment, lensVertex, lensFragment,
+    fireVertex, fireLayersVertex, fireFragment, candleFragment, glowVertex, glowFragment, lensVertex, lensFragment,
 } from '../shaders/Christmas.js';
 
 // Position and gaze share the same knots so a dolly never outruns its subject.
@@ -102,6 +103,10 @@ class ChristmasScene extends ThreeVisualizer {
         const emissive = {
             vertexShader: fireVertex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
         };
+        // Each flame stays its own draw: sorted on its own among the room's
+        // other see-through surfaces, it falls before or after the soft
+        // shadows behind it as the camera moves, and one draw for all seven
+        // cannot follow that.
         const wick = new THREE.PlaneGeometry(.136,.194).translate(0,.097,0);
         this.room = buildRoom(this.scene, (x,y,z) => {
             // A beat climbs the tree, circles the wreath and runs along the mantel.
@@ -124,16 +129,18 @@ class ChristmasScene extends ThreeVisualizer {
         this.updateMouse = makeMouse(this.scene,texture('fur'));
         this.train = makeTrain(this.scene, this.room);
 
-        // Flames behind, between and licking over the logs.
-        for (const [layer,z,h,w] of [[0,.71,1.38,1.78],[.5,1.11,1.12,1.58],[1,1.335,.69,1.52]]) {
-            const flames = new THREE.Mesh(new THREE.PlaneGeometry(w,h),
-                new THREE.ShaderMaterial({
-                    ...emissive, fragmentShader: fireFragment,
-                    uniforms: { ...this.fire, layer: { value: layer } },
-                }));
-            flames.position.set(0,.24+h/2,z);
-            this.scene.add(flames);
-        }
+        // Flames behind, between and licking over the logs: the layers in one
+        // draw, back to front.
+        const layers = [[0,.71,1.38,1.78],[.5,1.11,1.12,1.58],[1,1.335,.69,1.52]].map(([layer,z,h,w]) => {
+            const plane = new THREE.PlaneGeometry(w,h).translate(0,.24+h/2,z);
+            plane.setAttribute('fireLayer', new THREE.Float32BufferAttribute(
+                new Array(plane.attributes.position.count).fill(layer), 1));
+            return plane;
+        });
+        this.scene.add(new THREE.Mesh(mergeGeometries(layers), new THREE.ShaderMaterial({
+            ...emissive, vertexShader: fireLayersVertex, fragmentShader: fireFragment, uniforms: { ...this.fire },
+        })));
+        layers.forEach(layer => layer.dispose());
         this.sparks = Array.from({ length: 24 }, () => ({ age: 2 }));
         this.snow = Array.from({ length: settings.snowCount }, () => ({
             x: Math.random()*7-7, y: Math.random()*6, z: -Math.random()*4-.2,
