@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { CHRISTMAS } from '../config.js';
-import { PartKit, boardGeometry } from './ChristmasParts.js';
+import { PartKit, boardGeometry, mergeMeshes } from './ChristmasParts.js';
 import {
     bowGeometry, caneGeometry, caneStripes, embroideredNames, fairIsleGlaze, laceDoily,
     heartGeometry, starCutGeometry, gingerbreadGeometry, crayonDrawing, candlestickGeometry,
@@ -168,6 +168,82 @@ function cullBatch(mesh) {
     };
 }
 
+// Each face of a BoxGeometry is its own grid of cells, in this order:
+// +x, -x, +y, -y, +z, -z, each as [cells across, cells up].
+function boxFaces({ widthSegments: w, heightSegments: h, depthSegments: d }) {
+    return [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+}
+
+/**
+ * Rough masonry chips only the vertices within `rough` of a stone's edges
+ * (`moved`). Inside that band each face of the box is flat, with one normal
+ * and texture coordinates that run with position, so its grid of cells adds
+ * triangles but no shape. Cover it with a few long triangles instead, fanned
+ * onto the band's vertices so that no T-junction can open a crack. Vertices
+ * stay where they are; only the triangles change.
+ */
+export function joinFlatCells(box, moved) {
+    const { position, normal } = box.attributes;
+    const indices = [];
+    const p = new THREE.Vector3(), q = new THREE.Vector3(), r = new THREE.Vector3(), n = new THREE.Vector3();
+    let first = 0;
+    for (const [gx, gy] of boxFaces(box.parameters)) {
+        const at = (ix, iy) => first+ix+(gx+1)*iy;
+        const cell = (ix, iy) => indices.push(at(ix, iy), at(ix, iy+1), at(ix+1, iy), at(ix, iy+1), at(ix+1, iy+1), at(ix+1, iy));
+        // The vertices the chips left alone: a rectangle, inside the band.
+        let x0 = gx, x1 = 0, y0 = gy, y1 = 0;
+        for (let iy = 0; iy <= gy; iy++) {
+            for (let ix = 0; ix <= gx; ix++) {
+                if (moved[at(ix, iy)]) continue;
+                x0 = Math.min(x0, ix); x1 = Math.max(x1, ix);
+                y0 = Math.min(y0, iy); y1 = Math.max(y1, iy);
+            }
+        }
+        let flat = x1 > x0 && y1 > y0;
+        for (let iy = y0; flat && iy <= y1; iy++) {
+            for (let ix = x0; ix <= x1; ix++) flat &&= !moved[at(ix, iy)];
+        }
+        for (let iy = 0; iy < gy; iy++) {
+            for (let ix = 0; ix < gx; ix++) {
+                if (!flat || ix < x0 || ix >= x1 || iy < y0 || iy >= y1) cell(ix, iy);
+            }
+        }
+        if (flat) {
+            // Rows of the rectangle run along its longer side.
+            const across = x1-x0 >= y1-y0;
+            const cols = across ? x1-x0 : y1-y0, rows = across ? y1-y0 : x1-x0;
+            const v = (i, j) => across ? at(x0+i, y0+j) : at(x0+j, y0+i);
+            n.fromBufferAttribute(normal, v(0, 0));
+            // Wound as the face is, whichever way the rectangle was read.
+            const triangle = (a, b, c) => {
+                p.fromBufferAttribute(position, a);
+                q.fromBufferAttribute(position, b).sub(p);
+                r.fromBufferAttribute(position, c).sub(p);
+                if (q.cross(r).dot(n) > 0) indices.push(a, b, c);
+                else indices.push(a, c, b);
+            };
+            if (cols === 1) {
+                cell(x0, y0);
+            } else {
+                // Fan the first and last columns onto the vertices up their
+                // sides, and zig-zag across the columns between.
+                for (let j = 0; j < rows; j++) triangle(v(1, 0), v(0, j+1), v(0, j));
+                triangle(v(1, 0), v(1, rows), v(0, rows));
+                for (let i = 1; i < cols-1; i++) {
+                    triangle(v(i, 0), v(i+1, 0), v(i+1, rows));
+                    triangle(v(i, 0), v(i+1, rows), v(i, rows));
+                }
+                for (let j = 0; j < rows; j++) triangle(v(cols-1, 0), v(cols, j), v(cols, j+1));
+                triangle(v(cols-1, 0), v(cols, rows), v(cols-1, rows));
+            }
+        }
+        first += (gx+1)*(gy+1);
+    }
+    box.setIndex(indices);
+    box.clearGroups();
+    return box;
+}
+
 export function buildRoom(scene, bulb, candle, texture) {
     let seed = 24;
     const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
@@ -200,6 +276,13 @@ export function buildRoom(scene, bulb, candle, texture) {
     }
     const batches = [];
     const cullers = [];
+    // Static meshes, drawn once per material when the room is built.
+    const fixtures = new Map();
+    function fixture(mesh) {
+        if (!fixtures.has(mesh.material)) fixtures.set(mesh.material, []);
+        fixtures.get(mesh.material).push(mesh);
+        return mesh;
+    }
     const projection = new THREE.Matrix4(), frustum = new THREE.Frustum();
     function cull(camera) {
         camera.updateMatrixWorld();
@@ -260,6 +343,8 @@ export function buildRoom(scene, bulb, candle, texture) {
     // A candlestick `height` tall whose socket holds the candle at its top.
     function candlestick(x, y, z, height) {
         if (!sticks.has(height)) sticks.set(height, candlestickGeometry(height));
+        // Each its own draw: at 9k triangles a stick, those off screen in a
+        // close-up are worth culling.
         const stick = new THREE.Mesh(sticks.get(height), silverFinish);
         stick.position.set(x, y, z);
         stick.name = 'candlestick';
@@ -478,23 +563,26 @@ export function buildRoom(scene, bulb, candle, texture) {
 
     // A wrought iron stocking hook reaching out from the mantel over the
     // garland, ending in a J with a ball tip, and the stocking's cloth loop
-    // hung over the bottom of the J at (x, y, z).
+    // hung over the bottom of the J at (x, y, z). Returned rather than added:
+    // the hearth draws all the hooks at once, and all the loops.
+    const hookIron = new THREE.MeshPhongMaterial({ color: 0x151314, shininess: 6, specular: 0x141414 });
+    const loopCloth = new THREE.MeshLambertMaterial({ color: 0xf3ead8, bumpMap: knit, bumpScale: .003 });
     function stockingHook(x, y, z, size) {
-        const iron = new THREE.MeshPhongMaterial({ color: 0x151314, shininess: 6, specular: 0x141414 });
         const path = new THREE.CatmullRomCurve3([
             [0, .17, -.24], [0, .17, -.1], [0, .15, -.045], [0, .09, -.022], [0, .025, -.012],
             [0, 0, 0], [0, .012, .022], [0, .042, .03],
         ].map(([px, py, pz]) => new THREE.Vector3(x+px, y+py, z+pz)));
-        const hook = new THREE.Mesh(new THREE.TubeGeometry(path, 40, .0065, 8), iron);
-        const tip = new THREE.Mesh(new THREE.SphereGeometry(.011, 10, 8), iron);
+        const tube = new THREE.Mesh(new THREE.TubeGeometry(path, 40, .0065, 8), hookIron);
+        const tip = new THREE.Mesh(new THREE.SphereGeometry(.011, 10, 8), hookIron);
         tip.position.copy(path.getPointAt(1));
+        const hook = mergeMeshes([tube, tip]);
+        tube.geometry.dispose();
+        tip.geometry.dispose();
         // The loop sewn to the cuff, its top over the hook.
-        const loop = new THREE.Mesh(new THREE.TorusGeometry(.032*size+.008, .0055, 6, 20),
-            new THREE.MeshLambertMaterial({ color: 0xf3ead8, bumpMap: knit, bumpScale: .003 }));
+        const loop = new THREE.Mesh(new THREE.TorusGeometry(.032*size+.008, .0055, 6, 20), loopCloth);
         loop.position.set(x, y-.032*size-.002, z);
         loop.scale.y = 1.35;
-        hook.name = 'stocking-hook';
-        scene.add(hook, tip, loop);
+        return { hook, loop };
     }
 
     // A square crocheted doily laid over a round table top, its corners
@@ -596,14 +684,18 @@ export function buildRoom(scene, bulb, candle, texture) {
         const { parts, head } = polarBear;
         bear.add(new THREE.Mesh(softGeometry(parts, [-.17, -.02, -.1], [.15, .33, .22], .005), plush));
         const ball = new THREE.SphereGeometry(1, 16, 12);
+        const beads = [];
         const stud = (at, size) => {
             const mesh = new THREE.Mesh(ball, bead);
             mesh.position.set(...at);
             mesh.scale.set(size, size, size*.7);
-            bear.add(mesh);
+            beads.push(mesh);
         };
         for (const side of [-1, 1]) stud(softSurface(parts, [head[0]+side*.024, head[1]+.014, .3], [0, 0, -1]), .0085);
         stud(softSurface(parts, [-.043, .212, .3], [0, 0, -1]), .013);
+        // Eyes and nose in one draw. (The plush can't join them: its weave is
+        // projected from each part's own coordinates.)
+        bear.add(mergeMeshes(beads));
         // The hat: a floppy felt cone much too big for him, slipping over to one
         // side, its tip with the bobble hanging down by his ear.
         const crown = softSurface(parts, [head[0], .45, head[2]], [0, -1, 0]);
@@ -738,6 +830,7 @@ export function buildRoom(scene, bulb, candle, texture) {
         }
         if (rough) {
             const half = [w/2,h/2,d/2], p = [0,0,0], off = [0,0,0];
+            const moved = new Uint8Array(position.count);
             for (let i = 0; i < position.count; i++) {
                 p[0] = position.getX(i);
                 p[1] = position.getY(i);
@@ -752,6 +845,7 @@ export function buildRoom(scene, bulb, candle, texture) {
                 // How far into the band along an edge (the second largest offset).
                 const sorted = off.map(Math.abs).sort((a, b) => b-a);
                 const edge = THREE.MathUtils.smoothstep(sorted[1], 0, rough);
+                moved[i] = sorted[1] > 0;
                 // Chips vary along the edge at about the size of the stones.
                 const wx = p[0]+x, wy = p[1]+y, wz = p[2]+z;
                 const chip = .5+.25*sin(wx*7.3+wy*3.1+wz*5.7)+.25*sin(wy*9.7-wz*5.3+wx*2.1);
@@ -759,11 +853,12 @@ export function buildRoom(scene, bulb, candle, texture) {
                 position.setXYZ(i, p[0]+off[0]/length*reach, p[1]+off[1]/length*reach, p[2]+off[2]/length*reach);
                 normal.setXYZ(i, off[0]/length, off[1]/length, off[2]/length);
             }
+            joinFlatCells(geometry, moved);
         }
         const mesh = new THREE.Mesh(geometry,material);
         mesh.position.set(x,y,z);
-        scene.add(mesh);
-        return mesh;
+        // Drawn with the rest of its finish, once the room is built.
+        return fixture(mesh);
     }
 
     function hearth() {
@@ -812,17 +907,26 @@ export function buildRoom(scene, bulb, candle, texture) {
         const embroidery = new THREE.MeshLambertMaterial({
             map: drawn.names, alphaTest: .4, polygonOffset: true, polygonOffsetFactor: -1,
         });
+        const hooks = [], loops = [], labels = [];
         for (const [i,[, , x, size]] of family.entries()) {
             const y = size < 1 ? 2.14 : 2.11-.09*(i%2);
-            stockingHook(x+.11*size, y+.062*size, 1.6, size);
+            const { hook, loop } = stockingHook(x+.11*size, y+.062*size, 1.6, size);
+            hooks.push(hook);
+            loops.push(loop);
             const roll = size < 1 ? .1 : .08+rand()*.19, yaw = size < 1 ? .05 : i%2 ? -.15 : .24;
             socks[i%2](0xffffff,x,y,1.61,.94*size,size,size,roll,yaw);
             const label = new THREE.Mesh(stockingGeometry(i,family.length),embroidery);
-            label.name = `stocking-${i}`;
             label.position.set(x,y,1.61);
             label.scale.set(.94*size,size,size);
             label.rotation.set(0,yaw,roll,'YXZ');
-            scene.add(label);
+            labels.push(label);
+        }
+        // Each set drawn at once; a group per stocking, in the family's order.
+        for (const [name, meshes] of [['stocking-hooks', hooks], ['stocking-loops', loops], ['stocking-names', labels]]) {
+            const merged = mergeMeshes(meshes, { groups: true });
+            merged.name = name;
+            scene.add(merged);
+            meshes.forEach(mesh => mesh.geometry.dispose());
         }
         for (let i = 0; i < 60; i++) {
             const a = i*PI/30;
@@ -1587,6 +1691,12 @@ export function buildRoom(scene, bulb, candle, texture) {
     candyCanes();
     const globe = snowGlobe();
     batches.forEach(make => make());
-    boards.build(scene);
+    // The tour always looks in from the front, so the nearest boards go first.
+    boards.build(scene, true);
+    // One draw for each finish of masonry: plaster, stone and brick.
+    for (const meshes of fixtures.values()) {
+        scene.add(mergeMeshes(meshes, { nearFirst: true }));
+        meshes.forEach(mesh => mesh.geometry.dispose());
+    }
     return { char, steam, frost, picture, reflection, timber: oak, drawn, globe, cull };
 }

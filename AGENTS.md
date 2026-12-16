@@ -21,6 +21,7 @@ npm run preview    # serve the production build, HTTPS, all interfaces
 npm test           # Vitest, one-shot (what CI and reviewers run)
 npm run test:watch # Vitest in watch mode
 npm run audio:test # offline audio analysis harness (see Audio pipeline below)
+npm run bench      # time scenes on this machine's GPU, pixel-diff them (see Performance work below)
 ```
 
 Notes:
@@ -66,9 +67,10 @@ scripts/
   config.js           read-only tuning constants
   Utils.js            small shared helpers (clamp, hasWebGL2, ...)
   PostProcessHandler.js / StableAfterimagePass.js   render post-processing
+  OutputFusion.js     OutputPass's work done inside the pass before it
   SlidingAverage.js   rolling average used by the analyzer
 tests/                Vitest specs; mirrors the scripts/ tree
-tools/                build plugins and the offline audio harness
+tools/                build plugins, the offline audio harness and the scene bench
 public/               static assets (audio, images) copied into dist/
 .github/workflows/    deploy.yml — builds dist/ and publishes to Pages
 ```
@@ -218,3 +220,31 @@ installs it from a git tag and imports scenes by subpath, e.g.
 - **Preserve the guards**: the autoplay unlock (`resumeAudioContext()` on the
   start click), the WebGL2 detection/fallback note, and the debug-overlay
   gating (`drawEnabled`) that keeps debug canvases idle while hidden.
+
+### Performance work
+
+- **Measure rather than guess.** `npm run bench -- --scenes <ids> --base <ref>`
+  (`tools/scenebench/run.mjs`) runs each scene in headless Chrome on this
+  machine's GPU, alternating the working tree with the scripts as they are at
+  `<ref>`, and prints GPU time per frame (timer queries: the GPU's own time,
+  not a frame rate), CPU time, draws and triangles. `--profile passes` or
+  `--profile draws` splits a frame by composer pass or by draw call. Christmas
+  Hearth's cost moves with its 127 s tour, so time all of it: `--frames 7620`.
+- **Show that the look did not change.** `--shots 60,240,480` captures those
+  frames from both sides instead and pixel-diffs them; the PNGs and amplified
+  diff images land in `tools/scenebench/.cache/shots` (git-ignored). Runs are
+  deterministic (the fake audio in `tools/scenebench/signals.js`, a fixed
+  timestep, seeded randomness that three's UUIDs cannot shift), so an exact
+  optimisation diffs to "identical" and anything else is counted pixel by pixel.
+- Compare against the commit the branch starts from (`--base HEAD` before you
+  commit, or the merge base after), not a local `main` that may be stale.
+- **An OutputPass is a whole full screen pass** for an sRGB conversion. Where
+  the pass before it works one pixel at a time, let that pass convert
+  (`OutputFusion.js`, through the handler's `addFilmGrainOutputPass` and
+  `addUnrealBloomOutputPass`). Not a pass that samples between pixels (FXAA,
+  a chromatic split, an upscale): it would blend before converting instead of
+  after, which brightens fringes measurably.
+- The bench needs Playwright (from the project, else the npx cache: run
+  `npx playwright --version` once) and a GPU-backed Chrome: if it reports
+  SwiftShader, its times mean nothing. Other work on the GPU skews them, which
+  is why it alternates the two sides and repeats; rerun if a number jumps.

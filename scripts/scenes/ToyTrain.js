@@ -6,6 +6,7 @@
 */
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CHRISTMAS } from '../config.js';
 import { PartKit } from './ChristmasParts.js';
 import { shadowVertex, shadowFragment, puffVertex, puffFragment } from '../shaders/Christmas.js';
@@ -109,7 +110,8 @@ export function makeTrain(scene, { reflection, timber }) {
         color: 0xc9c2b6, envMap: reflection, combine: THREE.MixOperation, reflectivity: .35,
         shininess: 90, specular: 0xffffff,
     });
-    for (const side of [-1, 1]) {
+    // Both rails in one draw.
+    const rails = [-1, 1].map(side => {
         const points = [];
         for (let i = 0; i < 240; i++) {
             curve.getPointAt(i/240, point);
@@ -117,9 +119,10 @@ export function makeTrain(scene, { reflection, timber }) {
             points.push(new THREE.Vector3(point.x-tangent.y*side*GAUGE/2, RAIL_TOP-.005,
                 point.y+tangent.x*side*GAUGE/2));
         }
-        group.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points, true), 300, .0055, 5, true),
-            steel));
-    }
+        return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points, true), 300, .0055, 5, true);
+    });
+    group.add(new THREE.Mesh(mergeGeometries(rails), steel));
+    rails.forEach(rail => rail.dispose());
 
     // ---- rolling stock ----
     const paint = new THREE.MeshPhongMaterial({

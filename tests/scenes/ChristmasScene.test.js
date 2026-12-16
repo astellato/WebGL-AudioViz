@@ -225,13 +225,23 @@ it('hangs a snow globe at the front of the tree whose flakes fall with the trebl
     scene.dispose();
 });
 
+// Where each stocking's part of a mesh merged for all five lies: one group each.
+function perStocking(mesh) {
+    const { index, attributes: { position } } = mesh.geometry, point = new THREE.Vector3();
+    return mesh.geometry.groups.map(({ start, count }) => {
+        const box = new THREE.Box3();
+        for (let i = start; i < start+count; i++) box.expandByPoint(point.fromBufferAttribute(position, index ? index.getX(i) : i));
+        return box;
+    });
+}
+
 it('embroiders a name on each stocking, with a little one in the middle', () => {
     const scene = room();
-    const labels = [0, 1, 2, 3, 4].map(i => scene.scene.getObjectByName(`stocking-${i}`));
-    expect(labels.every(Boolean)).toBe(true);
+    const labels = perStocking(scene.scene.getObjectByName('stocking-names'));
+    expect(labels).toHaveLength(5);
     const [little] = labels.slice(4);
-    expect(Math.abs(little.position.x)).toBeLessThan(.2);
-    expect(little.scale.y).toBeLessThan(labels[0].scale.y*.7);
+    expect(Math.abs(little.getCenter(new THREE.Vector3()).x)).toBeLessThan(.2);
+    expect(little.getSize(new THREE.Vector3()).x).toBeLessThan(labels[0].getSize(new THREE.Vector3()).x*.7);
     scene.dispose();
 });
 
@@ -324,12 +334,18 @@ it('hangs every light on the tree on a bough, none out in the air', () => {
 
 it('hangs each stocking from a matte black iron hook', () => {
     const scene = room();
-    const hooks = scene.scene.children.filter(o => o.name === 'stocking-hook');
+    const iron = scene.scene.getObjectByName('stocking-hooks');
+    expect(iron.material.color.getHSL({}).l).toBeLessThan(.1);
+    expect(iron.material.shininess).toBeLessThan(10);
+    const hooks = perStocking(iron), labels = perStocking(scene.scene.getObjectByName('stocking-names'));
     expect(hooks).toHaveLength(5);
-    for (const { material } of hooks) {
-        expect(material.color.getHSL({}).l).toBeLessThan(.1);
-        expect(material.shininess).toBeLessThan(10);
-    }
+    hooks.forEach((hook, i) => {
+        // Above its own stocking's name, and no other.
+        const x = hook.getCenter(new THREE.Vector3()).x;
+        const nearest = labels.map(label => Math.abs(label.getCenter(new THREE.Vector3()).x-x));
+        expect(nearest.indexOf(Math.min(...nearest))).toBe(i);
+        expect(hook.min.y).toBeGreaterThan(labels[i].min.y);
+    });
     scene.dispose();
 });
 
