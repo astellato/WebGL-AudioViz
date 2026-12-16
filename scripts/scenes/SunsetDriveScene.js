@@ -156,19 +156,20 @@ class SunsetDriveScene extends ThreeVisualizer {
 
     configurePostProcess(handler) {
         handler.addRenderPass(this.scene, this.camera);
-        handler.addUnrealBloomPass(0.38, 0.45, 0.72);
-        handler.addOutputPass();
+        handler.addUnrealBloomOutputPass(0.38, 0.45, 0.72);
         this.finish = new ShaderPass(driveFinish);
         this.finish.uniforms.uResolution.value = new THREE.Vector2(1, 1);
         handler.addPass(this.finish);
     }
 
     build() {
+        // Drawn last, on the far plane: the depth test then skips every pixel the
+        // terrain covers, which is most of the bottom half of the screen.
         const sky = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
             uniforms: this.uniforms, vertexShader: skyVertex, fragmentShader: skyFragment,
-            depthTest: false, depthWrite: false,
+            depthWrite: false,
         }));
-        sky.renderOrder = -1;
+        sky.renderOrder = 1;
         this.terrain = new THREE.Mesh(
             terrainGeometry(this.columns, this.tier.rows, this.cell, drive.nearZ),
             new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: terrainVertex, fragmentShader: terrainFragment }),

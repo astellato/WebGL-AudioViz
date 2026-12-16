@@ -47,8 +47,7 @@ class WitnessVaultScene extends ThreeVisualizer {
 
     configurePostProcess(handler) {
         handler.addRenderPass(this.scene,this.camera);
-        handler.addUnrealBloomPass(0.30,0.7,0.82);
-        handler.addOutputPass();
+        handler.addUnrealBloomOutputPass(0.30,0.7,0.82);
         handler.addFXAAPass();
     }
 

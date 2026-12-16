@@ -2,6 +2,7 @@ import { it, expect } from 'vitest';
 import { witnessVaultDefinition } from '../../scripts/scenes/WitnessVaultScene.js';
 import { faceDepth } from '../../scripts/scenes/WitnessFace.js';
 import { WITNESS_VAULT } from '../../scripts/config.js';
+import { UnrealBloomOutputPass } from '../../scripts/OutputFusion.js';
 
 function makeScene(context = {}) {
   const renderer = { render() {}, getPixelRatio: () => 1, getSize: (target) => target.set(1280, 720) };
@@ -81,6 +82,15 @@ it('draws no more pixels than the budget, and fewer when frames are slow', () =>
   expect(pixels()).toBeLessThan(sharp);
   run(scene, 60, steady(0), 0.05);
   expect(scene.scale).toBe(WITNESS_VAULT.quality.minScale);
+  scene.dispose();
+});
+
+it('converts for output in the bloom pass, not an OutputPass, and ends with FXAA', () => {
+  const scene = makeScene();
+  const passes = scene.postProcess.composer.passes;
+  expect(passes.at(-1)).toBe(scene.postProcess.fxaaPass);
+  expect(passes.some((pass) => pass.isOutputPass)).toBe(false);
+  expect(passes.filter((pass) => pass instanceof UnrealBloomOutputPass)).toHaveLength(1);
   scene.dispose();
 });
 

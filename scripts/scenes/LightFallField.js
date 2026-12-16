@@ -134,7 +134,7 @@ function canyonPoint(field, track, s, out) {
 
 export {
     createTrailField, canyonPoint,
-    canyonTangent, canyonLateral, rippleAmount, advancePhotons,
+    canyonTangent, canyonLateral, canyonFrame, rippleAmount, advancePhotons,
 };
 
 /**
@@ -177,7 +177,26 @@ function canyonTangent(field, track, s, out) {
 function canyonLateral(field, track, s, out) {
     const point = canyonPoint(field, track, s, _latPoint);
     const tangent = canyonTangent(field, track, s, _latTangent);
+    return lateralOf(point, tangent, out);
+}
 
+/**
+ * Point, unit tangent and unit lateral of a trail at `s` together: exactly
+ * what canyonPoint, canyonTangent and canyonLateral give, without working the
+ * curve out twice more for the lateral. Per photon, per frame, that adds up.
+ * The three outputs must be distinct objects.
+ *
+ * @returns {{x:number,y:number,z:number}} `point`
+ */
+function canyonFrame(field, track, s, point, tangent, lateral) {
+    canyonPoint(field, track, s, point);
+    canyonTangent(field, track, s, tangent);
+    lateralOf(point, tangent, lateral);
+    return point;
+}
+
+// Unit lateral from a point on a trail and its unit tangent.
+function lateralOf(point, tangent, out) {
     // view direction from the point to the camera at the origin
     const viewLength = Math.hypot(point.x, point.y, point.z) || 1;
     const vx = -point.x / viewLength;
