@@ -1,6 +1,7 @@
 import { it, expect, vi, afterEach } from 'vitest';
 import * as THREE from 'three';
 import { christmasDefinition } from '../../scripts/scenes/ChristmasScene.js';
+import { seatElf } from '../../scripts/scenes/ChristmasVisitors.js';
 import { CHRISTMAS } from '../../scripts/config.js';
 
 function room() {
@@ -12,6 +13,23 @@ function room() {
 }
 
 const audio = band => ({ getAverage: i => Number(i === band) });
+
+it('gives each elf seat an offscreen entrance on the actual tour', () => {
+    const scene = room();
+    scene.scene.getObjectByName('christmas-elf').removeFromParent();
+    const rolls = [0,.1,.9, 0,.5,.9, 0,.9,.9];
+    scene.updateElf = seatElf(scene.scene, scene.train.caboose, () => rolls.shift());
+    const elf = scene.scene.getObjectByName('christmas-elf');
+    const visits = new Set();
+    for (let i = 0; i < 3*127; i++) {
+        scene.update(audio(-1),null,1);
+        if (elf.visible && scene.room.cull(scene.camera).intersectsObject(elf)) {
+            visits.add(elf.parent === scene.train.caboose ? 'train' : elf.position.y > 2 ? 'mantel' : 'chair');
+        }
+    }
+    expect(visits).toEqual(new Set(['chair','mantel','train']));
+    scene.dispose();
+});
 
 it('culls off-camera baubles and restores their transforms and colors when the camera returns', () => {
     const scene = room();
@@ -130,19 +148,26 @@ it('visits both sides of the room and returns to the opening shot without a cut'
     scene.dispose();
 });
 
-it('never frames the bare wall beyond the bookcase or the sideboard, even in an ultrawide window', () => {
+it('shows the whole portrait frame while keeping the tour inside the furnished wall', () => {
     const scene = room();
     const [left, right] = CHRISTMAS.tourBounds;
+    const portrait = scene.scene.getObjectByName('painting').position;
+    const corners = [-.92,.92].flatMap(x => [-.68,.68].map(y =>
+        new THREE.Vector3(portrait.x+x, portrait.y+y, portrait.z)));
     const ray = new THREE.Vector3();
     for (const aspect of [4/3, 16/9, 21/9]) {
         scene.camera.aspect = aspect;
         scene.camera.updateProjectionMatrix();
-        let lowest = Infinity, highest = -Infinity;
+        let lowest = Infinity, highest = -Infinity, framed = false;
         for (let i = 0; i < 300; i++) {
             scene.time = CHRISTMAS.tourSeconds*i/300;
             scene.update(audio(-1), null, 0);
             const { camera } = scene;
             camera.updateMatrixWorld();
+            framed ||= corners.every(point => {
+                const { x, y, z } = ray.copy(point).project(camera);
+                return Math.max(Math.abs(x), Math.abs(y)) < .97 && Math.abs(z) <= 1;
+            });
             // Follow the frame's border to the back wall, or the floor in front of it.
             for (let k = 0; k <= 20; k++) {
                 const s = k/10-1;
@@ -161,6 +186,7 @@ it('never frames the bare wall beyond the bookcase or the sideboard, even in an 
         }
         expect(lowest).toBeGreaterThan(left);
         expect(highest).toBeLessThan(right);
+        expect(framed).toBe(true);
     }
     scene.dispose();
 });
@@ -280,6 +306,55 @@ it('keeps the boughs from cutting through the baubles and the snow globe', () =>
     scene.dispose();
 });
 
+it('keeps candy canes, stockings and their hangers clear of the baubles', () => {
+    const scene = room();
+    const balls = [], matrix = new THREE.Matrix4(), point = new THREE.Vector3();
+    const instances = scene.scene.children.filter(o => o.isInstancedMesh);
+    for (const set of instances.filter(o => o.material.clearcoat > 0)) {
+        for (let i = 0; i < set.count; i++) {
+            set.getMatrixAt(i,matrix);
+            const center = new THREE.Vector3().setFromMatrixPosition(matrix);
+            const radius = matrix.getMaxScaleOnAxis()/2;
+            expect(balls.some(b => b.center.distanceTo(center) < b.radius+radius)).toBe(false);
+            balls.push({ center, radius });
+        }
+    }
+    expect(balls.length).toBeGreaterThan(100);
+    const mantel = balls.filter(({ center }) => Math.abs(center.x) < 2.2 && center.y < 2.5);
+    expect(mantel.length).toBeGreaterThan(10);
+    function checkStocking(mesh, transform) {
+        const { position } = mesh.geometry.attributes;
+        let clearance = Infinity;
+        for (let i = 0; i < position.count; i++) {
+            point.fromBufferAttribute(position,i).applyMatrix4(transform);
+            for (const { center, radius } of mantel) clearance = Math.min(clearance,point.distanceTo(center)-radius);
+        }
+        expect(clearance).toBeGreaterThan(.005);
+    }
+    for (const name of ['stocking-hooks','stocking-loops','stocking-names']) {
+        checkStocking(scene.scene.getObjectByName(name),matrix.identity());
+    }
+    const socks = instances.filter(o => o.material.side === THREE.DoubleSide && o.material.bumpScale === .012);
+    expect(socks.reduce((n,o) => n+o.count,0)).toBe(5);
+    for (const set of socks) for (let i = 0; i < set.count; i++) {
+        set.getMatrixAt(i,matrix);
+        checkStocking(set,matrix);
+    }
+    const canes = instances.find(o => o.material.map === scene.room.drawn.stripes);
+    expect(canes.count).toBeGreaterThan(14);
+    const { position } = canes.geometry.attributes;
+    for (let i = 0; i < canes.count; i++) {
+        canes.getMatrixAt(i,matrix);
+        const hook = new THREE.Vector3().setFromMatrixPosition(matrix);
+        const nearby = balls.filter(b => b.center.distanceTo(hook) < .45);
+        for (let j = 0; j < position.count; j++) {
+            point.fromBufferAttribute(position,j).applyMatrix4(matrix);
+            if (nearby.some(b => b.center.distanceTo(point) < b.radius)) throw new Error(`Cane ${i} cuts a bauble`);
+        }
+    }
+    scene.dispose();
+});
+
 it('lays a square doily over the side table with its corners hanging off the edge', () => {
     const scene = room();
     const doily = scene.scene.getObjectByName('doily');
@@ -345,6 +420,8 @@ it('hangs each stocking from a matte black iron hook', () => {
         const nearest = labels.map(label => Math.abs(label.getCenter(new THREE.Vector3()).x-x));
         expect(nearest.indexOf(Math.min(...nearest))).toBe(i);
         expect(hook.min.y).toBeGreaterThan(labels[i].min.y);
+        expect(hook.max.y-hook.min.y).toBeLessThan(.04);
+        expect(hook.min.z).toBeLessThan(1.375);
     });
     scene.dispose();
 });
@@ -391,7 +468,7 @@ it('drives the train from the analyzer tempo and keeps the snow behind the frost
     scene.dispose();
 });
 
-it('hangs a painting over the sideboard whose cottage windows follow the vocal range', () => {
+it('lights the painting over the sideboard in response to the vocal range', () => {
     const scene = room();
     const painting = scene.scene.getObjectByName('painting');
     expect(painting.position.x).toBeGreaterThan(6);

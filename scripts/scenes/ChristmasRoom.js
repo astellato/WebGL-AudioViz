@@ -7,10 +7,11 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { CHRISTMAS } from '../config.js';
 import { PartKit, boardGeometry, mergeMeshes } from './ChristmasParts.js';
+import { makeSnowman } from './ChristmasVisitors.js';
 import {
     bowGeometry, caneGeometry, caneStripes, embroideredNames, fairIsleGlaze, laceDoily,
     heartGeometry, starCutGeometry, gingerbreadGeometry, crayonDrawing, candlestickGeometry,
-    softGeometry, softSurface, polarBear, cottonWeave,
+    softGeometry, softSurface, polarBear, cottonWeave, sleighSilhouette,
 } from './ChristmasTrimmings.js';
 import {
     billboardVertex, fireVertex, moonFragment, frostFragment, paintingFragment, shadowVertex, shadowFragment,
@@ -288,6 +289,7 @@ export function buildRoom(scene, bulb, candle, texture) {
         camera.updateMatrixWorld();
         frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
         for (const update of cullers) update(frustum);
+        return frustum;
     }
     const box = batch(new THREE.BoxGeometry());
     const oak = texture('oak');
@@ -332,8 +334,15 @@ export function buildRoom(scene, bulb, candle, texture) {
         metalness: .7, roughness: .4, clearcoat: .35, clearcoatRoughness: .25,
         envMap: reflection, envMapIntensity: 1.1,
     }));
-    let baubles = 0;
-    const bauble = (...args) => (baubles++%3 === 2 ? satinBall : glossy)(...args);
+    // Build-time clearance only. Keep both finishes in the same occupancy list.
+    const balls = [];
+    const overlaps = (items, x, y, z, radius) => items.some(o => Math.abs(o.y-y) < radius+o.radius &&
+        Math.hypot(o.x-x, o.y-y, o.z-z) < radius+o.radius);
+    function bauble(color, x, y, z, diameter) {
+        if (overlaps(balls, x,y,z, diameter/2+.003)) return;
+        (balls.length%3 === 2 ? satinBall : glossy)(color, x,y,z, diameter);
+        balls.push({ x,y,z, radius: diameter/2 });
+    }
     // Silver for the candlesticks: well-used and softly polished, so the room's
     // reflections show dimmed and blurred rather than as a mirror.
     const silverFinish = new THREE.MeshPhysicalMaterial({
@@ -452,7 +461,9 @@ export function buildRoom(scene, bulb, candle, texture) {
     const picture = { lamp: { value: 1 }, glow: { value: 0 } };
     const steam = { age: { value: 0 }, warmth: { value: 0 } };
     function shadow(x, z, w, d) {
-        shade(0, x, .052, z, w, d, 1, 0, 0, -PI/2);
+        // A floating shadow cuts a dark strip across the bottom of the gifts.
+        const onRug = Math.abs(x) < 3.3 && Math.abs(z-3.83) < 2.12;
+        shade(0, x, onRug ? .027 : .001, z, w, d, 1, 0, 0, -PI/2);
     }
 
     function bow(x, y, z, s) {
@@ -561,19 +572,20 @@ export function buildRoom(scene, bulb, candle, texture) {
         scene.add(vapor);
     }
 
-    // A wrought iron stocking hook reaching out from the mantel over the
+    // A small iron hook set into the face of the mantel behind the
     // garland, ending in a J with a ball tip, and the stocking's cloth loop
     // hung over the bottom of the J at (x, y, z). Returned rather than added:
     // the hearth draws all the hooks at once, and all the loops.
     const hookIron = new THREE.MeshPhongMaterial({ color: 0x151314, shininess: 6, specular: 0x141414 });
     const loopCloth = new THREE.MeshLambertMaterial({ color: 0xf3ead8, bumpMap: knit, bumpScale: .003 });
     function stockingHook(x, y, z, size) {
+        const rise = .0254;
         const path = new THREE.CatmullRomCurve3([
-            [0, .17, -.24], [0, .17, -.1], [0, .15, -.045], [0, .09, -.022], [0, .025, -.012],
-            [0, 0, 0], [0, .012, .022], [0, .042, .03],
+            [0, rise, 1.36-z], [0, rise, -.06], [0, rise, -.026],
+            [0, .019, -.015], [0, .004, -.009], [0, 0, 0], [0, .005, .012], [0, .021, .016],
         ].map(([px, py, pz]) => new THREE.Vector3(x+px, y+py, z+pz)));
-        const tube = new THREE.Mesh(new THREE.TubeGeometry(path, 40, .0065, 8), hookIron);
-        const tip = new THREE.Mesh(new THREE.SphereGeometry(.011, 10, 8), hookIron);
+        const tube = new THREE.Mesh(new THREE.TubeGeometry(path, 32, .004, 8), hookIron);
+        const tip = new THREE.Mesh(new THREE.SphereGeometry(.007, 10, 8), hookIron);
         tip.position.copy(path.getPointAt(1));
         const hook = mergeMeshes([tube, tip]);
         tube.geometry.dispose();
@@ -696,11 +708,10 @@ export function buildRoom(scene, bulb, candle, texture) {
         // Eyes and nose in one draw. (The plush can't join them: its weave is
         // projected from each part's own coordinates.)
         bear.add(mergeMeshes(beads));
-        // The hat: a floppy felt cone much too big for him, slipping over to one
-        // side, its tip with the bobble hanging down by his ear.
+        // A low felt cap folding to one side, with the bobble by his ear.
         const crown = softSurface(parts, [head[0], .45, head[2]], [0, -1, 0]);
         const path = new THREE.CatmullRomCurve3([
-            [0, 0, 0], [0, .06, 0], [.013, .12, 0], [.05, .162, 0], [.1, .166, 0], [.142, .125, 0], [.155, .074, 0],
+            [0, 0, 0], [0, .036, 0], [.014, .071, 0], [.046, .095, 0], [.086, .094, 0], [.12, .063, 0], [.133, .024, 0],
         ].map(p => new THREE.Vector3(...p)));
         const cone = new THREE.TubeGeometry(path, 48, 1, 24);
         const { position } = cone.attributes, centre = new THREE.Vector3(), point = new THREE.Vector3();
@@ -720,7 +731,7 @@ export function buildRoom(scene, bulb, candle, texture) {
         brim.rotation.x = PI/2;
         const bobble = new THREE.Mesh(ball, plush);
         bobble.scale.setScalar(.027);
-        bobble.position.copy(path.getPointAt(1)).add(new THREE.Vector3(.004, -.03, 0));
+        bobble.position.copy(path.getPointAt(1)).add(new THREE.Vector3(.004, -.021, 0));
         hat.add(new THREE.Mesh(cone, felt), brim, bobble);
         hat.position.set(crown[0]+.004, crown[1]-.026, crown[2]-.006);
         hat.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-.42, 1, -.08).normalize())
@@ -747,6 +758,13 @@ export function buildRoom(scene, bulb, candle, texture) {
         moon.renderOrder = -1;
         moon.position.set(-5.46,4.48,-5.8);
         scene.add(moon);
+        drawn.sleigh = sleighSilhouette();
+        const sleigh = new THREE.Mesh(new THREE.PlaneGeometry(2.6,.65), new THREE.MeshBasicMaterial({
+            map: drawn.sleigh, transparent: true, depthWrite: false,
+        }));
+        sleigh.visible = false;
+        sleigh.renderOrder = -.9; // in front of the moon, behind the snow and frost
+        scene.add(sleigh);
         for (let i = 0; i < 36; i++) {
             const x = rand()*16-11, z = -2-rand()*5, h = 1+rand()*2.2;
             for (let j = 0; j < 24; j++) {
@@ -762,6 +780,7 @@ export function buildRoom(scene, bulb, candle, texture) {
             }
         }
         for (let i = 0; i <= 36; i++) greenery(-5+i/12, 4.32-.28*sin(i*PI/36), .5, i);
+        return sleigh;
     }
 
     // A double-hung sash window: lined reveals, moulded casing with a cornice,
@@ -908,15 +927,19 @@ export function buildRoom(scene, bulb, candle, texture) {
             map: drawn.names, alphaTest: .4, polygonOffset: true, polygonOffsetFactor: -1,
         });
         const hooks = [], loops = [], labels = [];
+        // Leave room for the depth of the rolled cuffs, even when turned.
+        const stockingZ = 1.79;
         for (const [i,[, , x, size]] of family.entries()) {
             const y = size < 1 ? 2.14 : 2.11-.09*(i%2);
-            const { hook, loop } = stockingHook(x+.11*size, y+.062*size, 1.6, size);
+            // Sew the full-size loops near the cuff edge, between the garland balls.
+            const loopX = x+(size < 1 ? .11 : .15)*size;
+            const { hook, loop } = stockingHook(loopX, y+.062*size, stockingZ-.01, size);
             hooks.push(hook);
             loops.push(loop);
             const roll = size < 1 ? .1 : .08+rand()*.19, yaw = size < 1 ? .05 : i%2 ? -.15 : .24;
-            socks[i%2](0xffffff,x,y,1.61,.94*size,size,size,roll,yaw);
+            socks[i%2](0xffffff,x,y,stockingZ,.94*size,size,size,roll,yaw);
             const label = new THREE.Mesh(stockingGeometry(i,family.length),embroidery);
-            label.position.set(x,y,1.61);
+            label.position.set(x,y,stockingZ);
             label.scale.set(.94*size,size,size);
             label.rotation.set(0,yaw,roll,'YXZ');
             labels.push(label);
@@ -1067,6 +1090,7 @@ export function buildRoom(scene, bulb, candle, texture) {
         // Ornaments first, so the boughs can make room for them. The lights
         // are hung once the boughs are placed, each on the nearest one.
         const ornaments = [], lights = [], twigs = new Map();
+        const near = (...args) => overlaps(ornaments, ...args);
         const cellOf = (px, py, pz) => `${Math.floor(px/.15)},${Math.floor(py/.15)},${Math.floor(pz/.15)}`;
         for (let level = 0; level < 21; level++) {
             const y = .8+level*.16, r = 1.42-level*.061;
@@ -1077,11 +1101,19 @@ export function buildRoom(scene, bulb, candle, texture) {
                 if (i%6 === 0) {
                     const diameter = .09+rand()*.119;
                     if (!clear(px, py, pz, globe.radius+.14) || nearDrape(px, py, pz, diameter/2+.05)) continue;
-                    bauble([red,gold,cream,0xa51116][(i+level)%4], px, py, pz, diameter);
-                    brass(gold, px, py+diameter*.5, pz, .04, .035);
-                    // The ball and the cap it hangs by.
-                    ornaments.push({ x: px, y: py, z: pz, radius: diameter*.5+.008, bauble: true },
-                        { x: px, y: py+diameter*.5+.006, z: pz, radius: .026 });
+                    // Slide along the bough if either the ball or its cap would collide.
+                    for (const shift of [0,.14,-.14,.28,-.28]) {
+                        const angle = a+shift/radius;
+                        const bx = x+radius*sin(angle), bz = z+radius*cos(angle);
+                        const capY = py+diameter*.5+.006;
+                        if (near(bx,py,bz,diameter*.5+.008) || near(bx,capY,bz,.026)) continue;
+                        if (shift && (!clear(bx,py,bz,globe.radius+.14) || nearDrape(bx,py,bz,diameter/2+.05))) continue;
+                        bauble([red,gold,cream,0xa51116][(i+level)%4], bx,py,bz, diameter);
+                        brass(gold, bx,py+diameter*.5,bz, .04,.035);
+                        ornaments.push({ x: bx, y: py, z: bz, radius: diameter*.5+.008, bauble: true },
+                            { x: bx, y: capY, z: bz, radius: .026 });
+                        break;
+                    }
                 } else if (clear(px, py, pz, globe.radius+.1)) {
                     lights.push([px, py, pz]);
                 }
@@ -1149,17 +1181,18 @@ export function buildRoom(scene, bulb, candle, texture) {
             const a = -1.7+3.4*i/10+(rand()-.5)*.3;
             const r = 1.42-level*.061, radius = r*.97+.07;
             const cy = .92+level*.16+rand()*.06, roll = (rand()-.5)*.3;
-            const cx = x+radius*sin(a), cz = z+radius*cos(a);
-            if (clear(cx, cy, cz, globe.radius+.3) && !nearDrape(cx, cy-.12, cz, .14)) {
-                cane(0xffffff, cx, cy, cz, .22, .22, .22, roll, a);
-                // Room for the hook and down the shaft, which hangs a hook's width out from it.
-                const sx = cx+.044*cos(a), sz = cz-.044*sin(a);
-                ornaments.push({ x: cx, y: cy-.03, z: cz, radius: .07 },
-                    ...[.12, .2, .26].map(drop => ({ x: sx, y: cy-drop, z: sz, radius: .035 })));
+            for (const shift of [0,.09,-.09,.18,-.18,.27,-.27]) {
+                const angle = a+shift/radius;
+                const cx = x+radius*sin(angle), cz = z+radius*cos(angle);
+                if (!clear(cx,cy,cz,globe.radius+.3) || nearDrape(cx,cy-.12,cz,.14)) continue;
+                const parts = caneBounds(cx,cy,cz,.22,roll,angle);
+                if (parts.some(p => near(p.x,p.y,p.z,p.radius))) continue;
+                cane(0xffffff, cx,cy,cz, .22,.22,.22, roll,angle);
+                ornaments.push(...parts);
+                break;
             }
         });
         // Ornaments the children made at school, hung low at the front where they could reach.
-        const near = (px, py, pz, gap) => ornaments.some(o => Math.hypot(o.x-px, o.y-py, o.z-pz) < gap+o.radius);
         [
             ['snowflake', -.95, 1.15], ['frame', -.35, 1.42], ['heart', .4, 1.18], ['gingerbread', .95, 1.5],
             ['star', -.7, 1.85], ['frame', .2, 1.8], ['pentagram', .75, 2.05], ['heart', -1.2, 1.6],
@@ -1337,22 +1370,44 @@ export function buildRoom(scene, bulb, candle, texture) {
         });
         seed = rest;
     }
+    // Cover the hook and shaft of caneGeometry in local coordinates, then
+    // apply the same roll and yaw as the instance (including the tilted tip).
+    function caneBounds(x,y,z,scale,roll,yaw) {
+        const parts = [];
+        function cover(dx,dy,r) {
+            const across = scale*(dx*cos(roll)-dy*sin(roll));
+            parts.push({
+                x: x+across*cos(yaw), y: y+scale*(dx*sin(roll)+dy*cos(roll)),
+                z: z-across*sin(yaw), radius: r*scale,
+            });
+        }
+        cover(0,-.2,.3);
+        for (let i = 0; i < 5; i++) cover(.2,-.3-i*.2,.13);
+        return parts;
+    }
+
     // Candy canes tucked into the wreath and hung from the garlands, sparingly.
     function candyCanes() {
+        function hang(x,y,z,size,roll) {
+            // Pull a hook forward just enough to clear the existing garland.
+            const parts = caneBounds(x,y,z,size,roll,0);
+            while (parts.some(p => overlaps(balls,p.x,p.y,z,p.radius))) z += .01;
+            cane(0xffffff, x,y,z, size,size,size, roll);
+        }
         // Along the wreath, each hook leading round the ring.
         for (const angle of [.42, 2.72, 1.57]) {
-            cane(0xffffff, .65*cos(angle+.16), 3.57+.65*sin(angle+.16), .93, .2, .2, .2, angle);
+            hang(.65*cos(angle+.16), 3.57+.65*sin(angle+.16), .93, .2, angle);
         }
         for (const side of [-1,1]) {
-            cane(0xffffff, side*.44, 2.27, 1.62, .17, .17, .17, side*.08);
-            cane(0xffffff, side*1.86, 1.78, 1.47, .17, .17, .17, side*.12);
+            hang(side*.44, 2.27, 1.62, .17, side*.08);
+            hang(side*1.86, 1.78, 1.47, .17, side*.12);
         }
-        for (const x of [-4.25, -2.75]) cane(0xffffff, x, 4.16, .76, .18, .18, .18, x > -3.5 ? .08 : -.08);
-        cane(0xffffff, -5.98, 2.44, .7, .14, .14, .14, .05);
+        for (const x of [-4.25, -2.75]) hang(x, 4.16, .76, .18, x > -3.5 ? .08 : -.08);
+        hang(-5.98, 2.44, .7, .14, .05);
     }
 
     // The snow globe ornament: a glass ball on a gilt cap, hung by a ribbon,
-    // with a snowman and a little fir standing on a drift inside. The scene
+    // with a snowman and two little firs standing on a drift inside. The scene
     // animates the flakes; the glass is drawn after them so they show through.
     function snowGlobe() {
         const { x, y, z, radius: r } = CHRISTMAS.globe;
@@ -1374,20 +1429,19 @@ export function buildRoom(scene, bulb, candle, texture) {
         scene.add(drift);
         const ground = y+rim.y+.2*r-.004;
         const at = (dx, dy, dz) => [x+dx, ground+dy, z+dz];
-        // Snowman, facing out of the tree.
-        const sx = -.018;
-        for (const [h, s] of [[.018, .028], [.055, .021], [.087, .016]]) icing(0xfbfdff, ...at(sx, h, 0), 2*s);
-        for (const side of [-1,1]) berry(0x151112, ...at(sx+side*.0055, .091, .0145), .0045);
-        cone(0xf07a1c, ...at(sx, .087, .02), .007, .022, .007, 0, 0, PI/2);
-        for (const h of [.044, .058, .072]) berry(0x151112, ...at(sx, h, h < .05 ? .026 : .02), .005);
-        velvet(0xc0121e, ...at(sx, .071, 0), .042, .011, .042);
-        satin(0xc0121e, ...at(sx+.012, .06, .014), .008, .024, .004, .2);
-        paint(0x151112, ...at(sx, .1, 0), .036, .004, .036);
-        paint(0x151112, ...at(sx, .112, 0), .022, .022, .022);
-        for (const side of [-1,1]) tube(0x4a2e1c, ...at(sx+side*.03, .062, 0), .003, .045, .003, -side*1.05);
-        // A small fir beside him.
-        cone(0x1f5a32, ...at(.045, .03, -.02), .034, .06, .034);
-        cone(0x2a6b3c, ...at(.045, .055, -.02), .024, .042, .024);
+        icing(0xfbfdff, ...at(0,.018,0), .058);
+        const snowman = makeSnowman();
+        snowman.position.set(...at(0,.021,0));
+        scene.add(snowman);
+        for (const [dx,k] of [[-.075,1],[.074,.84]]) {
+            tube(wood, ...at(dx,.002,-.021), .012,.034,.012);
+            for (let i = 0; i < 3; i++) {
+                const h = (.031+i*.026)*k, w = (.073-i*.013)*k;
+                cone(0x12603a, ...at(dx,h,-.021), w,.054*k,w);
+                cone(0xe4f4ff, ...at(dx,h+.013*k,-.021), w*.63,.034*k,w*.63);
+            }
+            berry(gold, ...at(dx,.113*k,-.021), .012);
+        }
         // The glass, then its cap and the ribbon it hangs from.
         const glass = new THREE.Mesh(new THREE.SphereGeometry(r, 48, 32), new THREE.MeshPhongMaterial({
             color: 0xdbe8ff, transparent: true, opacity: .14, depthWrite: false,
@@ -1401,7 +1455,7 @@ export function buildRoom(scene, bulb, candle, texture) {
         brass(gold, x, y+r+.018, z, .05, .012, .05);
         ribbon(gold, x, y+r+.04, z, .05, .05, .05);
         satin(0xb10d1d, x, y+r+.13, z-.03, .014, .17, .004, 0, 0, -.2);
-        return glass;
+        return { globe: glass, snowman };
     }
 
     function poinsettia(x, y, z, s) {
@@ -1468,7 +1522,7 @@ export function buildRoom(scene, bulb, candle, texture) {
         brass(0xc8a050, right-.24, shelves[2]+.05, z-.03, .3, .07, .3);
         for (let i = 0; i < 6; i++) {
             const a = i*PI/3;
-            bauble([red,gold,0x2c6b45][i%3], right-.24+.08*cos(a), shelves[2]+.11, z-.03+.08*sin(a), .085);
+            bauble([red,gold,0x2c6b45][i%3], right-.24+.09*cos(a), shelves[2]+.11, z-.03+.09*sin(a), .085);
         }
         bauble(red, right-.24, shelves[2]+.15, z-.03, .09);
         books(shelves[3], left+.5, right);
@@ -1681,7 +1735,7 @@ export function buildRoom(scene, bulb, candle, texture) {
     }
 
     room();
-    windowView();
+    const sleigh = windowView();
     hearth();
     tree();
     ceilingGarland();
@@ -1689,7 +1743,7 @@ export function buildRoom(scene, bulb, candle, texture) {
     sideboard();
     painting(7.3, 2.36);
     candyCanes();
-    const globe = snowGlobe();
+    const { globe, snowman } = snowGlobe();
     batches.forEach(make => make());
     // The tour always looks in from the front, so the nearest boards go first.
     boards.build(scene, true);
@@ -1698,5 +1752,5 @@ export function buildRoom(scene, bulb, candle, texture) {
         scene.add(mergeMeshes(meshes, { nearFirst: true }));
         meshes.forEach(mesh => mesh.geometry.dispose());
     }
-    return { char, steam, frost, picture, reflection, timber: oak, drawn, globe, cull };
+    return { char, steam, frost, picture, reflection, timber: oak, drawn, globe, snowman, sleigh, cull };
 }
