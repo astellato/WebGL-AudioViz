@@ -10,6 +10,7 @@ import { CHRISTMAS as settings } from '../config.js';
 import { buildRoom } from './ChristmasRoom.js';
 import { makeMouse } from './HearthMouse.js';
 import { makeTrain } from './ToyTrain.js';
+import { makeSurprises, seatElf } from './ChristmasVisitors.js';
 import {
     fireVertex, fireLayersVertex, fireFragment, candleFragment, glowVertex, glowFragment, lensVertex, lensFragment,
 } from '../shaders/Christmas.js';
@@ -27,7 +28,7 @@ const shots = [
     [-2.85, 1.6, 5.7, -3.05, 1.15, 1.8],
     [-1.5, 1.8, 7.6, -2, 2.1, .5],
     [-.72, 2.55, 10.3, 0, 2.1, 1],
-    [2.45, 2.6, 6.45, 3.1, 2.45, 1.8],
+    [3.45, 2.6, 6.45, 4.15, 2.45, 1.8],
     // In to the snow globe on the tree, and back out.
     [3.65, 2.42, 4.4, 3.8, 2.3, 2.84],
     [2.3, 1.55, 6.6, 2.4, .7, 2.3],
@@ -128,6 +129,9 @@ class ChristmasScene extends ThreeVisualizer {
         this.textures.push(...Object.values(this.room.drawn));
         this.updateMouse = makeMouse(this.scene,texture('fur'));
         this.train = makeTrain(this.scene, this.room);
+        this.updateElf = seatElf(this.scene, this.train.caboose);
+        const interval = settings.tourSeconds/shots.length;
+        this.updateSurprises = makeSurprises(this.room, { window: 5*interval, globe: 10*interval });
 
         // Flames behind, between and licking over the logs: the layers in one
         // draw, back to front.
@@ -338,7 +342,9 @@ class ChristmasScene extends ThreeVisualizer {
             this.camera.fov = fov;
             this.camera.updateProjectionMatrix();
         }
-        this.room.cull(this.camera);
+        this.updateSurprises(this.time);
+        const tour = Math.floor(this.time/settings.tourSeconds);
+        this.updateElf(this.room.cull(this.camera), this.camera, tour, phase*shots.length);
         this.updateMouse(beats,audio.getRelativeTotal?.() ?? 0,dt,this.camera);
     }
 

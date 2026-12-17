@@ -194,6 +194,38 @@ function painted(canvas) {
     return map;
 }
 
+// One cutout for the entire procession, including reins, runners and antlers.
+export function sleighSilhouette() {
+    const canvas = easel(768, 192);
+    const g = canvas?.getContext('2d');
+    if (g) {
+        g.scale(2, 2);
+        g.fillStyle = g.strokeStyle = '#090f23';
+        g.lineCap = g.lineJoin = 'round';
+        const fill = path => g.fill(new Path2D(path));
+        const line = (width, path) => {
+            g.lineWidth = width;
+            g.stroke(new Path2D(path));
+        };
+        // Sack, stocking cap, beard and outstretched mitten.
+        fill('M14 59Q2 35 25 28L19 19L34 23L31 29Q48 29 49 53Z');
+        fill('M34 59Q36 38 53 31Q47 21 55 15L37 21Q56 -2 69 17L71 24L77 27L72 30L71 39L64 36Q77 43 90 35L94 41L74 51L72 62Z');
+        fill('M34 21a4 4 0 1 0 8 0a4 4 0 1 0 -8 0');
+        fill('M3 42Q28 42 39 56H80Q94 56 99 45Q108 40 110 49Q100 46 100 59Q99 73 77 74H34Q18 73 15 57Q13 47 3 42');
+        line(4, 'M12 84H96Q118 84 114 69Q110 63 106 69M30 84L40 71M76 84L82 71');
+        line(1.7, 'M87 39Q136 73 199 42Q260 61 317 33');
+        for (const [x,y] of [[128,17],[249,6]]) {
+            g.save();
+            g.translate(x,y);
+            fill('M24 33L14 22Q22 21 31 27C49 19 67 34 79 21L87 12L97 15L105 20L102 25L91 24L81 40Q73 48 52 41L37 43L25 39Z');
+            line(5, 'M32 36L20 49L4 53M39 37L35 53L20 65M69 38L93 36L110 48M73 40L94 51L100 62');
+            line(2.8, 'M89 16Q80 13 76 2M83 11L72 9L68 5M91 15L89 5L94 1M89 9L85 4');
+            g.restore();
+        }
+    }
+    return painted(canvas);
+}
+
 // Names embroidered in satin stitch, one per band of the atlas, top to bottom.
 // Each entry is [text, thread colour]; a newline in the text breaks the line.
 // Letters are spaced a little apart, as stitched letters are.
@@ -525,10 +557,9 @@ export const polarBear = {
         { a: [.012, .287, .046], ra: .021, k: .012 },
         { a: [-.044, .044, .032], b: [-.088, .034, .168], ra: .043, rb: .035, k: .03 },
         { a: [.046, .044, .032], b: [.098, .034, .158], ra: .043, rb: .035, k: .03 },
-        // Arms last, so only their own narrow blend applies: sewn on at the
-        // shoulder, the paws hanging clear of the legs and the belly.
-        { a: [-.078, .152, .018], b: [-.146, .07, .08], ra: .029, rb: .025, k: .006 },
-        { a: [.062, .16, .03], b: [.124, .108, .12], ra: .029, rb: .025, k: .006 },
+        // Start inside the chest for rounded shoulders, tapering to loose paws.
+        { a: [-.065, .154, .018], b: [-.146, .07, .08], ra: .034, rb: .025, k: .025 },
+        { a: [.035, .161, .03], b: [.124, .108, .12], ra: .034, rb: .025, k: .025 },
     ],
 };
 

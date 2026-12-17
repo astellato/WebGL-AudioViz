@@ -15,6 +15,11 @@ export const AUDIO_LEVELS = 6;
 
 export const CHRISTMAS = {
     tourSeconds: 127,
+    // One roll per visit to the window and globe, independent of frame rate.
+    surprises: {
+        sleighChance: .22, waveChance: .08, flightSeconds: 5, waveSeconds: 3.6,
+        elfChance: .6, gazeChance: .12,
+    },
     attackSeconds: [.065, .105, .055],
     releaseSeconds: [.21, .32, .19],
     sweepSeconds: 1.65,
@@ -40,8 +45,8 @@ export const CHRISTMAS = {
         fall: [.012, .2], swirl: [.15, 2.6],    // metres and radians per second, silent to full treble
     },
     // The tour's frame never shows the back wall beyond these x: past the
-    // bookcase on the left, or short of the painting's far edge on the right.
-    tourBounds: [-7.15, 7.85],
+    // bookcase on the left, or just beyond the portrait frame on the right.
+    tourBounds: [-7.15, 8.95],
     train: {
         radii: [1.76, 1.6],         // track oval, metres along x and z
         wheelRadius: .041,          // the drivers turn once per beat at cruising speed
