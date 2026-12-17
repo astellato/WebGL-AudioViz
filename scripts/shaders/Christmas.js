@@ -54,8 +54,8 @@ export const moonFragment = `
     }
 `;
 
-// Frost grows from the corners and lower edge of each pane in feathery
-// fronds, catching a little firelight. Panes are cols x rows cells of the plane.
+// Patches of rime collecting along the sill and catching a little firelight.
+// Panes are cols x rows cells of the plane.
 export const frostFragment = `
     varying vec2 vUv;
     uniform vec2 size, panes;
@@ -84,23 +84,23 @@ export const frostFragment = `
         vec2 f = fract(cell);
         vec2 pane = size/panes;
         vec2 world = vUv*size;
-        // Distance in metres to the nearest side of the pane; frost banks up
-        // on the sill and in the corners.
+        // The outside frame is colder than the narrow bars between panes.
+        // Broad patches cross the bars; the fine ice varies on each pane.
         vec2 d = min(f,1.-f)*pane;
-        float rim = min(min(d.x,d.y),f.y*pane.y*.7);
-        float corner = 1.-smoothstep(0.,.26,length(d));
-        vec2 q = world*11.+seed*13.+floor(cell)*7.1;
-        float warp = fbm(q*.35);
-        float reach = .018+.05*warp+.16*corner*fbm(q*.6+3.)+.03*(1.-smoothstep(0.,.3,f.y*pane.y));
-        float frost = 1.-smoothstep(reach*.45,reach,rim+.02*(fbm(q*2.7)-.5));
-        // Crystals: fine ridges that branch out from the frost line.
-        float ridge = 1.-abs(2.*fbm(q*vec2(2.3,1.6)+warp*4.)-1.);
-        float fern = pow(ridge,9.)*(1.-smoothstep(reach,reach*2.6,rim));
-        float grain = fbm(q*5.);
-        float density = clamp(frost*(.38+.42*grain)+fern*.5+.025,0.,1.);
-        float glint = step(.988,hash(floor(world*300.)))*max(frost,fern);
-        vec3 color = mix(vec3(.78,.86,.97),vec3(1.,.84,.64),.18+.26*warmth);
-        gl_FragColor = vec4(color+glint*.7,density*.78);
+        float side = min(world.x,size.x-world.x);
+        float cold = fbm(world*vec2(2.4,1.7)+seed);
+        vec2 q = world*17.+seed*13.+floor(cell)*7.1;
+        float coverage = smoothstep(.22,.78,.62*cold+.38*fbm(q*.48));
+        float sill = 1.-smoothstep(0.,.09+.24*coverage,world.y);
+        float frame = 1.-smoothstep(0.,.065+.2*coverage,side);
+        float ledge = 1.-smoothstep(0.,.04+.12*coverage,f.y*pane.y);
+        float edge = 1.-smoothstep(0.,.023+.055*coverage,min(d.x,d.y));
+        float mist = .39*sill+.32*frame+.21*ledge+.17*edge;
+        float grain = fbm(q*3.5);
+        float ice = smoothstep(.36,.75,grain+.24*coverage);
+        float density = .012+mist*(.24+.92*coverage)*(.55+.65*ice);
+        vec3 color = mix(vec3(.66,.79,.94),vec3(1.,.86,.71),.09+.18*warmth);
+        gl_FragColor = vec4(color+.12*ice,min(density,.68));
         #include <colorspace_fragment>
     }
 `;

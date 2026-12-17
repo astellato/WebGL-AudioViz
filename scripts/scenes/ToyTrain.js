@@ -242,13 +242,15 @@ export function makeTrain(scene, { reflection, timber }) {
     car(.26, [[.075, .028], [-.075, .028]], .13, ({ box, ball, kit }) => {
         box(paint, 0x6b3a1f, 0, .132, 0, .24, .014, .14);
         for (const x of [-.1, 0, .1]) for (const side of [-1, 1]) box(paint, 0x4a2814, x, .152, side*.066, .008, .03, .008);
-        box(paint, red, 0, .155, 0, .05, .03, .05);
+        const deck = .139, base = deck+.03;
+        box(paint, red, 0, deck+.015, 0, .05, .03, .05);
         const cone = new THREE.ConeGeometry(.5, 1, 14);
-        [[.18, .12, .1], [.14, .1, .16], [.1, .085, .215]].forEach(([w, h, y]) =>
-            kit.add(matte, cone, 0x1f5a2e, 0, y+.07, 0, w, h, w));
-        [[.05, .2, .03, red], [-.04, .23, -.03, gold], [.02, .26, .035, cream], [-.03, .19, .05, gold]]
-            .forEach(([x, y, z, c]) => ball(metal, c, x, y, z, .018));
-        ball(metal, gold, 0, .33, 0, .024);
+        // Heights measured from the top of the stand, including the baubles.
+        [[.18, .12, .06], [.14, .1, .12], [.1, .085, .175]].forEach(([w, h, y]) =>
+            kit.add(matte, cone, 0x1f5a2e, 0, base+y, 0, w, h, w));
+        [[.05, .04, .03, red], [-.04, .098, -.03, gold], [.02, .15, .035, cream], [-.03, .086, .05, gold]]
+            .forEach(([x, y, z, c]) => ball(metal, c, x, base+y, z, .018));
+        ball(metal, gold, 0, base+.22, 0, .024);
     });
 
     // Caboose with a cupola and a red tail lamp.
@@ -389,5 +391,5 @@ export function makeTrain(scene, { reflection, timber }) {
     }
     lamps.forEach(lamp => lamp.position = new THREE.Vector3());
     update({}, 0, 720);
-    return { update, lamps, run, puffs };
+    return { update, lamps, run, puffs, caboose };
 }
