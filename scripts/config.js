@@ -314,29 +314,39 @@ export const SUNSET_DRIVE = {
     historyRows: 512,
     spectrumColumns: 64,
     spectrumBins: [2, 420],     // FFT bins spread across the columns, log spaced
-    spectrumRise: 18,           // per second: how fast a column climbs to a new level
-    spectrumFall: 4,            // and how fast it sinks back
+    spectrumRise: 9,            // per second: how fast a column climbs to a new level
+    spectrumFall: 3,            // and how fast it sinks back
 
     halfWidth: 90,              // the ground runs from -halfWidth to +halfWidth
     nearZ: 4,                   // how far behind the camera the ground starts, in rows (even)
     valley: 3.2,                // half width of the flat floor
     rise: 4.5,                  // distance over which the slopes climb out of it
     peak: 7.5,                  // tallest of the ordinary mountains
-    spectrumHeight: 5,          // how high the music can raise a ridge
+    spectrumHeight: 9,          // how high the music can raise a ridge
     spectrumSpan: 34,           // distance from the valley edge that the spectrum covers
+    contourSeconds: 2.4,        // compare new ground with the last few seconds of music
 
     // The valley floor wanders left and right with the ground, and the camera
     // steers by it, so the drive slaloms down the valley instead of climbing the
     // slopes that grow on either side. Periods are in ground rows and must divide
-    // `wrap`; `phase` matches between shaders/SunsetDrive.js and roadCenter().
+    // `wrap`. Landmarks are [centre row, half length in rows, offset or direction].
     slalom: {
-        amplitude: 5.5,         // how far the floor swings either way
-        periods: [512, 256],    // rows per wave: the long bend and the one it rides on
-        weights: [0.7, 0.3],
+        amplitude: 18,
+        periods: [1024, 512],
+        weights: [0.64, 0.36],
         phase: 1.7,
-        lookAhead: 34,          // world units ahead the camera steers by
-        bank: 0.008,            // roll into the bend, per unit of sideways offset ahead
-        maxBank: 0.1,
+        forks: [[196, 112, 10], [810, 144, 13], [1470, 122, 11]],
+        sweeps: [[584, 82, 16], [1256, 90, -16]],
+        swerves: [[452, 49, -1], [1110, 56, 1], [1820, 48, -1]],
+        dodge: 5.8,
+        rockHeight: 6,
+        rockRadius: 2.3,
+        rockApproach: [22, 42],
+        narrowWidth: 1.7,
+        lookAhead: 26,
+        steer: 0.68,            // part of the bend to follow with the gaze
+        bank: 0.005,
+        maxBank: 0.06,
     },
 
     cameraHeight: 1.6,
@@ -351,7 +361,7 @@ export const SUNSET_DRIVE = {
     // Beat shockwaves start at the horizon and run in toward the camera.
     waveSpeed: 55,
     waveSeconds: 2.4,
-    waveLift: 0.9,
+    waveLift: 0.28,
 
     // Shooting stars on the bigger beats.
     meteorStrength: 0.75,
@@ -361,8 +371,6 @@ export const SUNSET_DRIVE = {
     // The sun, in radians above the horizon and across.
     sunElevation: 0.11,
     sunRadius: 0.17,
-    sunGap: 1.2,                // share of the sun's radius most banks stay clear of
-    sunCross: 0.4,              // share of banks free to drift across the sun's face
 
     // Thin spokes out of the sun, like the rays of the rising sun flag. They turn
     // with the mids: `spin` turns per second in silence, `spinMid` more at full.
@@ -375,15 +383,33 @@ export const SUNSET_DRIVE = {
         lift: 1.1,
     },
 
-    // Clouds, back to front: elevation, thickness, scale and drift speed. They
-    // travel left to right, the nearer ones faster.
+    // World-space clouds, highest to lowest: base altitude, block height,
+    // block width and sideways speed. Only the lowest three cross the sun's face.
+    cloudsBehindSun: 8,
     clouds: [
-        [0.15, 0.045, 7.0, 0.035],
-        [0.085, 0.05, 5.0, 0.06],
-        [0.03, 0.055, 3.4, 0.1],
+        [117, 3.8, 6.5, 1.0],
+        [105, 3.8, 6.5, 1.25],
+        [93, 3.8, 6.5, 1.5],
+        [81, 3.8, 6.5, 1.75],
+        [69, 3.8, 6.5, 2.0],
+        [57, 3.8, 6.5, 2.25],
+        [45, 3.8, 6.5, 2.5],
+        [33, 3.5, 6.0, 3.5],
+        [24, 3.2, 5.5, 4.5],
+        [17, 3.0, 5.0, 5.5],
+        [12, 2.8, 4.5, 6.5],
     ],
-    cloudDriftMid: 1.2,         // extra drift with the mids
-    cloudBlock: 0.275,          // width of one cloud block, in cloud-layer units
+    cloudWind: 14,              // extra world units per second at a band's peak
+    cloudTotalMix: 0.35,        // share of density driven by overall signal strength
+    cloudScale: [0.65, 1],      // block scale at spawn, quiet to loud
+    cloudLifetime: [7, 11],     // seconds before a bank retires
+    cloudSpawnInterval: 0.8,    // seconds between attempts for a vacant spot
+    cloudEdgeSeconds: 0.08,     // time to trace one edge, reversed at retirement
+    cloudStagger: 2,            // start the next block after this many edges
+    cloudDepth: 0.85,           // depth of a block as a share of its width
+    cloudRange: 260,            // half the width of the repeating cloud field
+    cloudDistance: [165, 215],  // world units ahead, beyond the terrain even at the nearest corner
+    cloudBanks: 5,              // maximum per layer, spread across the horizon
 
     // cell: the lattice spacing (halfWidth / cell must come out even). rows: how
     // far the ground reaches, which must stay under historyRows.
@@ -394,7 +420,7 @@ export const SUNSET_DRIVE = {
     minScale: 0.5,
 
     // sky: top, middle, horizon. sun: top, bottom. glow: the haze on the horizon.
-    // cloud: the one dark the banks are cut from, so they read as silhouettes.
+    // cloud: shadow on the boxes and contrast for wires crossing the sun.
     variants: [
         {
             name: 'Outrun', sky: ['#2a0a5e', '#8a1c8c', '#ff2a4a'], sun: ['#ffd85a', '#ff4f7a'],
