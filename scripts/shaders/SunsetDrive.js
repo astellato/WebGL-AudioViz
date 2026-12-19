@@ -6,8 +6,8 @@
     draws the triangle edges itself, so the mesh needs no wireframe pass. The
     valley floor wanders with the ground, which is the path the camera steers
     down. The sky is one full screen quad: gradient, stars, a shooting star, a
-    whole sun with its corona, its turning rays and heat shimmer, and the small
-    cloud banks sliding across it in solid blocks. The finish pass adds the
+    whole sun with its corona, its turning rays and heat shimmer. Instanced
+    neon-edged boxes drift in front of and behind it. The finish pass adds the
     scanlines and the beat's colour split.
 
     Copyright © 2021 Anthony Stellato
@@ -49,37 +49,21 @@ const terrainVertex = /* glsl */`
     #define WRAP ${float(drive.wrap)}
     #define ROWS ${float(drive.historyRows)}
     #define COLUMNS ${float(drive.spectrumColumns)}
-    #define VALLEY ${float(drive.valley)}
     #define RISE ${float(drive.rise)}
     #define PEAK ${float(drive.peak)}
     #define HALF_WIDTH ${float(drive.halfWidth)}
     #define SPECTRUM_HEIGHT ${float(drive.spectrumHeight)}
     #define SPECTRUM_SPAN ${float(drive.spectrumSpan)}
     #define WAVE_LIFT ${float(drive.waveLift)}
-    #define TAU 6.2831853
-    #define ROAD_AMPLITUDE ${float(drive.slalom.amplitude)}
-    #define ROAD_WEIGHT_A ${float(drive.slalom.weights[0])}
-    #define ROAD_WEIGHT_B ${float(drive.slalom.weights[1])}
-    #define ROAD_PERIOD_A ${float(drive.slalom.periods[0])}
-    #define ROAD_PERIOD_B ${float(drive.slalom.periods[1])}
-    #define ROAD_PHASE ${float(drive.slalom.phase)}
-
-    uniform sampler2D uHistory;
+    uniform sampler2D uHistory, uRoad;
     uniform float uScroll, uShift, uCell, uSwell;
     uniform vec4 uWaveZ, uWaveAmp;
 
     varying vec3 vWorld;
     varying vec2 vLattice;
-    varying float vSpectrum, vWave, vSlope;
+    varying float vSpectrum, vWave, vSlope, vShoulder;
 
     ${noise}
-
-    // Where the middle of the valley floor sits at a ground row. roadCenter() in
-    // SunsetDriveScene.js walks the same curve, which is what the camera steers by.
-    float roadCenter(float row) {
-        return ROAD_AMPLITUDE * (ROAD_WEIGHT_A * sin(TAU * row / ROAD_PERIOD_A)
-            + ROAD_WEIGHT_B * sin(TAU * row / ROAD_PERIOD_B + ROAD_PHASE));
-    }
 
     void main() {
         // The mesh only ever moves by a fraction of two rows, so every vertex sits on
@@ -89,17 +73,38 @@ const terrainVertex = /* glsl */`
         float row = floor(-ground / uCell + 0.5);
         vec2 lattice = vec2(floor(position.x / uCell + 0.5), mod(row, WRAP));
 
-        float side = abs(position.x - roadCenter(row));
-        float slope = smoothstep(VALLEY, VALLEY + RISE, side);
-        float grow = 0.45 + 0.55 * smoothstep(VALLEY, HALF_WIDTH * 0.5, side);
+        // Distance to the nearer branch. At zero separation this is one valley.
+        vec4 road = texture2D(uRoad, vec2(0.5, (lattice.y + 0.5) / WRAP));
+        float x = position.x - road.x;
+        float side = abs(abs(x) - road.y);
+        float slope = smoothstep(road.z, road.z + RISE, side);
+        float grow = 0.45 + 0.55 * smoothstep(road.z, HALF_WIDTH * 0.5, side);
         float jag = hash(lattice + 0.5);
         float hills = 0.65 * vnoise(lattice * 0.125, WRAP * 0.125) + 0.35 * vnoise(lattice * 0.25 + 7.0, WRAP * 0.25);
-        float height = PEAK * grow * slope * (0.2 + 0.55 * hills + 0.3 * jag) * (1.0 + 0.35 * uSwell);
-
-        // The music is written in at the horizon and rolls in with the ground.
-        float column = clamp((side - VALLEY) / SPECTRUM_SPAN, 0.0, 1.0);
-        float level = texture2D(uHistory, vec2((column * (COLUMNS - 1.0) + 0.5) / COLUMNS, (mod(row, ROWS) + 0.5) / ROWS)).r;
-        height += SPECTRUM_HEIGHT * slope * pow(level, 1.5) * (0.55 + 0.45 * jag);
+        // Bass shapes foothills, mids raise ridges, treble cuts sharp summits.
+        // Offset the two ranges so they don't mirror the same spectrum.
+        float column = clamp((side - road.z) / SPECTRUM_SPAN, 0.0, 1.0);
+        if (x < 0.0) column = 1.0 - column;
+        float y = (mod(row, ROWS) + 0.5) / ROWS;
+        float stride = COLUMNS + 3.0;
+        float level = texture2D(uHistory, vec2((column * (COLUMNS - 1.0) + 0.5) / stride, y)).r;
+        vec3 bands = vec3(
+            texture2D(uHistory, vec2((COLUMNS + 0.5) / stride, y)).r,
+            texture2D(uHistory, vec2((COLUMNS + 1.5) / stride, y)).r,
+            texture2D(uHistory, vec2((COLUMNS + 2.5) / stride, y)).r);
+        bands = (bands * 255.0 - 128.0) / 127.0;
+        float ridge = mix(bands.x, bands.y, smoothstep(4.0, 24.0, side)) * hills;
+        float summit = bands.z * jag * jag * grow;
+        float relief = 0.65 * ridge + 0.4 * summit + 0.35 * level * level * hills;
+        float height = PEAK * grow * (0.18 + 0.7 * hills + 0.2 * jag);
+        height = slope * max(0.25 * height, height + SPECTRUM_HEIGHT * relief) * (1.0 + 0.045 * uSwell);
+        // Open a clearing around the old line and let a spire break through
+        // just before the camera swerves. Its centre stays fixed in the world.
+        float oldLine = abs(x + road.w * ${float(drive.slalom.dodge)});
+        float clearing = smoothstep(0.0, 0.7, abs(road.w)) * (1.0 - smoothstep(4.0, 9.0, oldLine));
+        float rock = max(0.0, 1.0 - oldLine / ${float(drive.slalom.rockRadius)} - (1.0 - abs(road.w)) * 12.0);
+        float emerge = 1.0 - smoothstep(${drive.slalom.rockApproach.map(float).join(', ')}, -z);
+        height = height * (1.0 - clearing) + ${float(drive.slalom.rockHeight)} * rock * emerge;
 
         float wave = 0.0;
         for (int i = 0; i < 4; i++) {
@@ -111,8 +116,9 @@ const terrainVertex = /* glsl */`
         vWorld = vec3(position.x, height, z);
         vLattice = vec2(position.x / uCell, -ground / uCell);
         vSpectrum = level;
-        vWave = wave;
+        vWave = wave + rock * emerge;
         vSlope = slope;
+        vShoulder = side - road.z;
         gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
     }
 `;
@@ -127,7 +133,7 @@ const terrainFragment = /* glsl */`
 
     varying vec3 vWorld;
     varying vec2 vLattice;
-    varying float vSpectrum, vWave, vSlope;
+    varying float vSpectrum, vWave, vSlope, vShoulder;
 
     void main() {
         vec3 normal = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
@@ -145,7 +151,7 @@ const terrainFragment = /* glsl */`
             ? abs(f.x - f.y) / max(fwidth(vLattice.x - vLattice.y), 1e-4)
             : abs(f.x + f.y - 1.0) / max(fwidth(vLattice.x + vLattice.y), 1e-4);
         float edge = min(min(across, along), diagonal);
-        float core = 1.0 - smoothstep(0.3, 1.0 + 0.8 * uPulse, edge);
+        float core = 1.0 - smoothstep(0.3, 1.0 + 0.16 * uPulse, edge);
         float halo = 0.12 * exp(-0.5 * edge);
         // Where the cells shrink to a few pixels, the lines would only shimmer: let them
         // melt into an even glow instead.
@@ -161,7 +167,11 @@ const terrainFragment = /* glsl */`
         col += uGlow * pow(facing, 6.0) * 0.18 * vSlope;
 
         vec3 lineColor = mix(uLine, uHot, clamp(1.3 * vSpectrum * vSlope + 0.9 * vWave, 0.0, 1.0));
-        col += lineColor * line * (0.85 + 0.5 * uMid + 1.6 * vWave);
+        col += lineColor * line * (0.85 + 0.25 * uMid + 0.55 * vWave);
+        // A thin continuous shoulder makes the split legible against the grid.
+        float aa = max(fwidth(vShoulder), 0.001);
+        float trim = 1.0 - smoothstep(0.025, 0.065 + aa, abs(vShoulder));
+        col = mix(col, uHot * 1.6, trim);
 
         // The sun's reflection on the wet floor of the valley, rippled and drawn out.
         vec3 view = normalize(vWorld - uEye);
@@ -199,11 +209,21 @@ const finishVertex = /* glsl */`
     }
 `;
 
+// Hide the distant banks at the exact edge of the disc, including its shimmer.
+const sunShape = /* glsl */`
+    vec2 sunOffset(float across, float up) {
+        vec2 sp = vec2(across, up - uSunElevation);
+        float crown = smoothstep(-0.3 * uSunRadius, 0.8 * uSunRadius, sp.y) * (1.0 - smoothstep(1.0 * uSunRadius, 1.9 * uSunRadius, length(sp)));
+        sp.x += crown * (0.003 + 0.006 * uBass) * sin(up * 140.0 - uTime * 5.0) * (0.6 + 0.4 * sin(up * 37.0 + uTime * 1.7));
+        return sp;
+    }
+
+    float sunDisc(float r, float pixel) {
+        return 1.0 - smoothstep(uSunRadius - pixel, uSunRadius + pixel, r);
+    }
+`;
+
 const skyFragment = /* glsl */`
-    #define CLOUDS ${drive.clouds.length}
-    #define CLOUD_BLOCK ${float(drive.cloudBlock)}
-    #define SUN_GAP ${float(drive.sunGap)}
-    #define SUN_CROSS ${float(drive.sunCross)}
     #define TAU 6.2831853
     #define RAY_SPOKES ${float(drive.rays.spokes)}
     #define RAY_WIDTH ${float(drive.rays.width)}
@@ -212,14 +232,14 @@ const skyFragment = /* glsl */`
 
     uniform mat3 uView;
     uniform vec2 uLens;
-    uniform float uDrift, uRays;
-    uniform vec4 uClouds[CLOUDS];
+    uniform float uRays;
     uniform vec4 uMeteor;   // start across, start up, heading, progress (negative: none)
     ${colorUniforms}
 
     varying vec2 vUv;
 
     ${noise}
+    ${sunShape}
 
     void main() {
         vec2 p = vUv * 2.0 - 1.0;
@@ -258,11 +278,9 @@ const skyFragment = /* glsl */`
 
         // The sun: a whole disc, a corona that breathes with the bass, and hot air
         // shimmering over its crown.
-        vec2 sp = vec2(across, up - uSunElevation);
-        float crown = smoothstep(-0.3 * uSunRadius, 0.8 * uSunRadius, sp.y) * (1.0 - smoothstep(1.0 * uSunRadius, 1.9 * uSunRadius, length(sp)));
-        sp.x += crown * (0.003 + 0.006 * uBass) * sin(up * 140.0 - uTime * 5.0) * (0.6 + 0.4 * sin(up * 37.0 + uTime * 1.7));
+        vec2 sp = sunOffset(across, up);
         float r = length(sp);
-        float disc = 1.0 - smoothstep(uSunRadius - pixel, uSunRadius + pixel, r);
+        float disc = sunDisc(r, pixel);
         vec3 face = mix(uSunBottom, uSunTop, smoothstep(-uSunRadius, 0.8 * uSunRadius, sp.y));
         face *= 0.82 + 0.04 * sin(sp.y * 70.0 + uTime * 1.1) * sin(sp.x * 23.0 - uTime * 0.7);
         float outside = max(r - uSunRadius, 0.0);
@@ -280,36 +298,96 @@ const skyFragment = /* glsl */`
             * exp(-max(radius - uSunRadius, 0.0) / RAY_REACH);
         col += mix(uSunBottom, vec3(1.0), 0.4) * spoke * RAY_LIFT * (0.6 + 0.25 * uMid) * (0.85 + 0.3 * uPulse);
 
-        // Cloud banks: solid slabs of blocks, hard edged and flat shaded, drifting
-        // left to right, back to front. The layer still decides where a bank sits
-        // and how fast it goes; only its shape is squared off.
-        for (int i = 0; i < CLOUDS; i++) {
-            vec4 layer = uClouds[i];
-            float depth = float(i) / float(CLOUDS - 1);
-            // q is in blocks: across the bank, and in half thicknesses of it, so
-            // every layer stacks the same small, wide blocks.
-            vec2 q = vec2(across * layer.z - uDrift * layer.w * layer.z, (up - layer.x) / layer.y * 2.0);
-            vec2 block = floor(q / vec2(CLOUD_BLOCK, 1.0));
-            float row = block.y + 0.5;
-            // Clusters of three columns stand a common height, with a little ragged
-            // between neighbours, so banks read as lumps instead of a row of teeth.
-            float cluster = floor(block.x / 3.0);
-            float top = 0.5 + 0.95 * hash(vec2(cluster, 3.7 + float(i) * 9.1))
-                + 0.4 * hash(vec2(block.x, 5.3 + float(i) * 2.7));
-            float bottom = -0.1 - 0.6 * hash(vec2(block.x, 8.3 + float(i) * 5.7));
-            float solid = step(bottom, row) * step(row, top);
-            // Clusters break off the ends of the banks. The sun's face stays clear
-            // of most of them, with a hard edge, and the few the hash lets through
-            // drift across it.
-            solid *= step(0.22, hash(vec2(cluster, 12.7 + float(i) * 4.1)));
-            solid *= 1.0 - step(radius, uSunRadius * SUN_GAP)
-                * step(SUN_CROSS, hash(vec2(cluster, 4.9 + float(i) * 11.3)));
-            // Dark, flat and solid: the banks are silhouettes against the sky.
-            vec3 shade = mix(uCloudShade, uSkyTop, 0.35 * (1.0 - depth));
-            col = mix(col, shade, solid);
-        }
-
         gl_FragColor = vec4(col, 1.0);
+    }
+`;
+
+const cloudVertex = /* glsl */`
+    #define RANGE ${float(drive.cloudRange)}
+    uniform vec4 uClouds[${drive.clouds.length}];
+    uniform vec4 uCloudMotion[${drive.clouds.length * drive.cloudBanks}]; // birth, speed, scale, lifetime
+    uniform vec3 uEye;
+    attribute vec4 bank; // centre x and z, layer, spawn slot
+    attribute vec4 cell; // column, row, horizontal repeat, assembly delay
+    varying vec2 vUv;
+    varying vec3 vDir, vFace;
+    varying float vFront, vBehind, vClosed;
+    varying vec4 vStroke;
+    ${colorUniforms}
+
+    void main() {
+        vec4 layer = uClouds[int(bank.z)];
+        vec4 motion = uCloudMotion[int(bank.w)];
+        float age = uTime - motion.x;
+        // Run the same construction backwards at the end of the bank's life.
+        float progress = (min(age, motion.w - age) - cell.w) / ${float(drive.cloudEdgeSeconds)};
+        if (motion.z == 0.0 || progress <= 0.0) {
+            gl_Position = vec4(2.0, 0.0, 0.0, 1.0);
+            return;
+        }
+        // All banks run parallel to world X and drift along that axis alone.
+        float x = mod(bank.x + motion.x * layer.w + age * motion.y, 2.0 * RANGE) - cell.z * 2.0 * RANGE;
+        vec3 p = (position + vec3(cell.xy, 0.0)) * vec3(layer.z, layer.y, layer.z * ${float(drive.cloudDepth)});
+        p = p * motion.z + vec3(x, layer.x, bank.y);
+        vDir = p - uEye;
+        // Each component is the tracing tip minus the distance along that
+        // edge (bottom, right, top, left). Shared edges use the same clock
+        // on both faces. Trace the front, then the underside, then the side.
+        // Start branches at a corner that's already attached to the middle row.
+        vec4 start = vec4(0.0, 1.0, 2.0, 3.0);
+        if (cell.y < 0.0) start = start.yzwx;
+        if (cell.y > 1.0) start = start.wxyz;
+        float depth = 0.5 - position.z;
+        if (abs(normal.z) > 0.5) {
+            vUv = position.xy + 0.5;
+            vStroke = progress - start - vec4(vUv, 1.0 - vUv);
+            vClosed = progress - 4.0;
+        } else if (abs(normal.y) > 0.5) {
+            vUv = vec2(position.x + 0.5, depth);
+            vStroke = progress - vec4(start.x, 4.0, 5.0, 6.0) - vec4(vUv, 1.0 - vUv);
+            vClosed = progress - 7.0;
+        } else {
+            float up = position.y + 0.5;
+            vUv = vec2(up, depth);
+            float front = normal.x > 0.0 ? start.y + up : start.w + (1.0 - up);
+            float bottom = normal.x > 0.0 ? 4.0 + depth : 6.0 + (1.0 - depth);
+            vStroke = progress - vec4(front, 8.0 + (1.0 - depth), 7.0 + up, bottom);
+            vClosed = progress - 9.0;
+        }
+        vFront = position.z + 0.5;
+        vBehind = float(bank.z < ${float(drive.cloudsBehindSun)});
+        // Dark undersides, coloured sides and a brighter upper edge.
+        float light = 0.16 + 0.28 * abs(normal.z) + 0.16 * normal.y;
+        vFace = mix(uCloudShade, uLine, light) + uHot * (position.y + 0.5) * 0.2;
+        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+    }
+`;
+
+const cloudFragment = /* glsl */`
+    ${colorUniforms}
+    ${sunShape}
+    varying vec2 vUv;
+    varying vec3 vDir, vFace;
+    varying float vFront, vBehind, vClosed;
+    varying vec4 vStroke;
+
+    void main() {
+        vec2 pixel = max(fwidth(vUv), vec2(1e-5));
+        vec4 edge = vec4(vUv.y, 1.0 - vUv.x, 1.0 - vUv.y, vUv.x) / pixel.yxyx;
+        vec3 dir = normalize(vDir);
+        float up = asin(clamp(dir.y, -1.0, 1.0));
+        vec2 sp = sunOffset(atan(dir.x, -dir.z), up);
+        float r = length(sp);
+        float disc = sunDisc(r, max(fwidth(up), 1e-5));
+        if (vBehind > 0.5 && r < uSunRadius) discard;
+        // Leave the sky visible inside an open loop. Only completed faces fill.
+        if (vClosed < 0.0) edge += 2.0 * (1.0 - step(vec4(0.0), vStroke));
+        float distanceToEdge = min(min(edge.x, edge.y), min(edge.z, edge.w));
+        if (vClosed < 0.0 && distanceToEdge > 1.3) discard;
+        float wire = 1.0 - smoothstep(0.25, 1.3, distanceToEdge);
+        vec3 neon = mix(uLine, uHot, 0.12 + 0.68 * vFront) * (0.95 + 0.4 * vFront);
+        vec3 outline = mix(neon, mix(uCloudShade, uLine, 0.5), disc);
+        gl_FragColor = vec4(mix(vFace, outline, wire), 1.0);
     }
 `;
 
@@ -343,4 +421,4 @@ const driveFinish = {
     `,
 };
 
-export { terrainVertex, terrainFragment, skyVertex, skyFragment, driveFinish };
+export { terrainVertex, terrainFragment, skyVertex, skyFragment, cloudVertex, cloudFragment, driveFinish };
