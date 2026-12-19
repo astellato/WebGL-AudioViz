@@ -150,9 +150,9 @@ export const paintingFragment = `
         if (useMap > .5) {
             vec3 image = texture2D(canvasMap,vUv).rgb;
             float luma = dot(image,vec3(.3,.59,.11));
-            float warm = smoothstep(.1,.35,image.r-image.b)*smoothstep(.15,.6,luma);
+            float warm = smoothstep(.05,.55,image.r-image.b)*smoothstep(.15,.6,luma);
             image *= .96+.06*weave;
-            gl_FragColor = vec4(image*(lighting()*.75+warm*glow*.6),1.);
+            gl_FragColor = vec4(image*(lighting()*.75+warm*glow*.25),1.);
             #include <colorspace_fragment>
             return;
         }
