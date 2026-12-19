@@ -143,7 +143,7 @@ export const paintingFragment = `
         return vec2(body,body*smoothstep(.3,.05,tier)*step(.08,q.y));
     }
     float lighting() {
-        return .16+lamp*(.2+.32*smoothstep(.0,1.,vUv.y))*(1.-.4*pow(abs(vUv.x-.5)*2.,2.));
+        return .08+lamp*(.10+.16*smoothstep(.0,1.,vUv.y))*(1.-.4*pow(abs(vUv.x-.5)*2.,2.));
     }
     void main() {
         float weave = .5+.25*(sin(vUv.x*aspect*900.)+sin(vUv.y*900.));
@@ -152,7 +152,7 @@ export const paintingFragment = `
             float luma = dot(image,vec3(.3,.59,.11));
             float warm = smoothstep(.1,.35,image.r-image.b)*smoothstep(.15,.6,luma);
             image *= .96+.06*weave;
-            gl_FragColor = vec4(image*(lighting()*1.15+warm*glow*1.2),1.);
+            gl_FragColor = vec4(image*(lighting()*.75+warm*glow*.6),1.);
             #include <colorspace_fragment>
             return;
         }
@@ -218,7 +218,7 @@ export const paintingFragment = `
         color = mix(color,color*vec3(1.,.9,.7),.25);
         // The palette above is in display colours; light it in linear space.
         color = pow(color,vec3(2.2));
-        gl_FragColor = vec4(color*lighting()+lit*lit*window*.25*glow,1.);
+        gl_FragColor = vec4(color*lighting()+lit*lit*window*.12*glow,1.);
         #include <colorspace_fragment>
     }
 `;
