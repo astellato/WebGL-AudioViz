@@ -14,6 +14,31 @@ function room() {
 
 const audio = band => ({ getAverage: i => Number(i === band) });
 
+it('relights the room at the same audio level and restores Christmas Eve', () => {
+    const scene = room();
+    const sample = () => {
+        scene.update(audio(-1), null, 0);
+        return {
+            ambient: scene.ambient.intensity, candles: scene.candlelight.intensity,
+            window: scene.windowLight.intensity, tree: scene.treeLower.color.clone(),
+            halo: scene.lights.size.getX(scene.bulbs.length),
+        };
+    };
+    const eve = sample();
+    scene.setVariant(1);
+    const candle = sample();
+    expect(candle.ambient).toBeLessThan(eve.ambient);
+    expect(candle.candles).toBeGreaterThan(eve.candles);
+    expect(candle.halo).toBeGreaterThan(eve.halo);
+    scene.setVariant(2);
+    const moon = sample();
+    expect(moon.window).toBeGreaterThan(eve.window);
+    expect(moon.tree.b).toBeGreaterThan(moon.tree.r);
+    scene.setVariant(0);
+    expect(sample()).toEqual(eve);
+    scene.dispose();
+});
+
 it('gives each elf seat an offscreen entrance on the actual tour', () => {
     const scene = room();
     scene.scene.getObjectByName('christmas-elf').removeFromParent();

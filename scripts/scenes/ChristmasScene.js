@@ -64,16 +64,18 @@ class ChristmasScene extends ThreeVisualizer {
             this.scene.add(light);
             return light;
         };
-        this.scene.add(new THREE.HemisphereLight(0xfff0d7, 0xbb8360, .57));
+        this.ambient = new THREE.HemisphereLight();
+        this.scene.add(this.ambient);
         this.firelight = lamp(0xff932d, 0, .81, 1.35, 5);
         this.coals = lamp(0xff6a14, 0, .53, .69, 3);
         this.candlelight = lamp(0xffd284, 1.31, 3.26, 1.29, 3);
         this.leftCandles = lamp(0xffcb76, -1.31, 3.26, 1.29, 3);
-        lamp(0x789fff, -3.55, 3.1, .84, 4);
+        this.windowLight = lamp(0x789fff, -3.55, 3.1, .84);
         const tree = settings.tree;
-        this.treeLower = lamp(0xffce88, tree.x-.19, 2.2, tree.z+2.02, 5);
-        this.treeUpper = lamp(0xffdd97, tree.x+.22, 3.53, tree.z+.72, 2.8);
-        lamp(0xffc579, -3.6, 2.9, 3.2, 3);
+        this.treeLower = lamp(0xffffff, tree.x-.19, 2.2, tree.z+2.02, 5);
+        this.treeUpper = lamp(0xffffff, tree.x+.22, 3.53, tree.z+.72, 2.8);
+        this.chairLight = lamp(0xffffff, -3.6, 2.9, 3.2, 3);
+        this.applyVariant(this.variants[this._variantIndex]);
         // Gingerbread windows and the sideboard beneath them.
         this.hearthside = lamp(0xffb15c, 7.3, 1.2, 1.1, 1.6);
         this.hearthside.distance = 3.6;
@@ -165,6 +167,17 @@ class ChristmasScene extends ThreeVisualizer {
         this.scene.add(lens);
     }
 
+    applyVariant(variant) {
+        if (!this.ambient) return;
+        this.ambient.color.setHex(variant.sky);
+        this.ambient.groundColor.setHex(variant.ground);
+        this.ambient.intensity = variant.ambient;
+        this.windowLight.intensity = variant.windowLight;
+        this.chairLight.color.setHex(variant.chairLight);
+        this.treeLower.color.setHex(variant.lower);
+        this.treeUpper.color.setHex(variant.upper);
+    }
+
     settleFlake(flake, y = .85) {
         flake.y = y;
         flake.ring = Math.sqrt(Math.random());
@@ -206,7 +219,7 @@ class ChristmasScene extends ThreeVisualizer {
 
     updateLights(mid, high) {
         const t = this.time;
-        const palette = this.variants[this._variantIndex].bulbs;
+        const { bulbs: palette, halo } = this.variants[this._variantIndex];
         let target = this.lights, i = 0;
         const glow = (x,y,z,diameter,color,level) => {
             const { position, tint, size } = target;
@@ -224,7 +237,7 @@ class ChristmasScene extends ThreeVisualizer {
         for (const c of this.candles) {
             c.quaternion.copy(this.camera.quaternion);
             const { x, y, z } = c.position;
-            glow(x,y+.055,z+.02,.52+.48*mid,0xff9326,.28+mid*.5);
+            glow(x,y+.055,z+.02,halo*(.52+.48*mid),0xff9326,.28+mid*.5);
         }
         for (const lamp of this.train.lamps) {
             const { x, y, z } = lamp.position;
@@ -276,8 +289,9 @@ class ChristmasScene extends ThreeVisualizer {
             this.sweepAge = 0;
             this.sweepStrength = .62+.48*Math.min(1, beats.strength || 0);
         }
-        this.treeLower.intensity = 1.6+4.4*mid+2.9*this.sweep(.28);
-        this.treeUpper.intensity = .85+2.9*high+1.9*this.sweep(.78);
+        const { treeGain, candleGain } = this.variants[this._variantIndex];
+        this.treeLower.intensity = treeGain*(1.6+4.4*mid+2.9*this.sweep(.28));
+        this.treeUpper.intensity = treeGain*(.85+2.9*high+1.9*this.sweep(.78));
         // The snow: the treble sets how fast it falls, the overall level how
         // much of it there is, the bass how wide it sways and how hard the wind
         // carries it, the vocal range how quickly it rocks.
@@ -314,8 +328,8 @@ class ChristmasScene extends ThreeVisualizer {
         const { warmth, age } = this.room.steam;
         warmth.value += (audio.getAverage(3)**2-warmth.value)*(1-Math.exp(-dt/settings.steamResponse));
         age.value += dt*(1.55+2.35*warmth.value);
-        this.candlelight.intensity = 1.1+3.05*mid+.13*Math.sin(this.time*4);
-        this.leftCandles.intensity = 1.1+3.05*mid+.15*Math.sin(this.time*4.7);
+        this.candlelight.intensity = candleGain*(1.1+3.05*mid+.13*Math.sin(this.time*4));
+        this.leftCandles.intensity = candleGain*(1.1+3.05*mid+.15*Math.sin(this.time*4.7));
         this.sparkWait -= dt;
         for (const spark of this.sparks) spark.age += dt;
         if (beats?.onBeat && this.sparkWait <= 0) {

@@ -131,8 +131,21 @@ export const CHRISTMAS = {
     },
     snowCount: 650,
     variants: [
-        { name: 'Christmas Eve', bulbs: [0xffe6bc, 0xffcc79, 0xfffaeb, 0xffd69a, 0xffb763] },
-        { name: 'Candlelight', bulbs: [0xff9a32, 0xffc775, 0xff821f] },
+        {
+            name: 'Christmas Eve', bulbs: [0xffe6bc, 0xffcc79, 0xfffaeb, 0xffd69a, 0xffb763],
+            sky: 0xfff0d7, ground: 0xbb8360, ambient: .57, windowLight: 4, chairLight: 0xffc579,
+            lower: 0xffce88, upper: 0xffdd97, treeGain: 1, candleGain: 1, halo: 1,
+        },
+        {
+            name: 'Candlelight', bulbs: [0xff9a32, 0xffc775, 0xff821f],
+            sky: 0xffad66, ground: 0xc15427, ambient: .15, windowLight: .65, chairLight: 0xff842d,
+            lower: 0xff8826, upper: 0xffad50, treeGain: .46, candleGain: 1.65, halo: 1.65,
+        },
+        {
+            name: 'Moonlit Snow', bulbs: [0x69daff, 0xc6faff, 0x658aff, 0xf0faff],
+            sky: 0x89bdff, ground: 0x5764bf, ambient: .85, windowLight: 8, chairLight: 0x87bcff,
+            lower: 0x57cbff, upper: 0x869aff, treeGain: 1.25, candleGain: .6, halo: .8,
+        },
     ],
 };
 
