@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { hasWebGL2, hasMicrophone, hasTabAudioCapture, resolveTuning } from '../scripts/Utils.js';
+import { hasWebGL2, hasMicrophone, hasTabAudioCapture, isAndroid, resolveTuning } from '../scripts/Utils.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -13,6 +13,18 @@ it('is true when a WebGL2 context is available', () => {
 
 const CHROME_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const FIREFOX_UA = 'Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0';
+const ANDROID_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+
+it('detects Android', () => {
+  vi.stubGlobal('navigator', { userAgent: ANDROID_UA });
+  expect(isAndroid()).toBe(true);
+
+  vi.stubGlobal('navigator', { userAgent: CHROME_UA });
+  expect(isAndroid()).toBe(false);
+
+  vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (iPhone)' });
+  expect(isAndroid()).toBe(false);
+});
 
 it('detects microphone and tab-audio capture', () => {
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia() {}, getDisplayMedia() {} }, userAgent: CHROME_UA });

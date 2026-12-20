@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import Stats from 'three/addons/libs/stats.module.js';
 
-import { isMobile, hasWebGL2, hasTabAudioCapture } from '../Utils.js';
+import { isMobile, isAndroid, hasWebGL2, hasTabAudioCapture } from '../Utils.js';
 import { AudioHandler, AUDIOINPUTS } from '../audio/AudioHandler.js';
 import { SCENE_DEFINITIONS } from '../scenes/index.js';
 import { ControlState } from './ControlState.js';
@@ -44,6 +44,7 @@ class App {
         this.actions = null;
         this.gui = null;
         this.drift = null;
+        this.fullscreenToggle = null;
 
         this.audioType = null;
         this.showOverlay = false;
@@ -60,6 +61,7 @@ class App {
         this.onWindowResize = this.onWindowResize.bind(this);
         this.onDoubleClick = this.onDoubleClick.bind(this);
         this.onKeyUp = this.onKeyUp.bind(this);
+        this.onFullscreenChange = this.onFullscreenChange.bind(this);
     }
 
     startLive() {
@@ -193,10 +195,19 @@ class App {
         if (guiToggle) {
             guiToggle.addEventListener('click', () => this.toggleGui());
         }
+
+        // Fullscreen button: Android only, and only when the Fullscreen API exists.
+        this.fullscreenToggle = document.getElementById('fullscreen-toggle');
+        if (this.fullscreenToggle && isAndroid() && document.fullscreenEnabled) {
+            this.fullscreenToggle.addEventListener('click', () => this.toggleFullscreen());
+            document.addEventListener('fullscreenchange', this.onFullscreenChange);
+            this.fullscreenToggle.classList.add('visible');
+        }
+
         this.gestures = new GestureController({
             element: document.body,
             actions: this.actions,
-            isInteractive: (target) => !!(target && target.closest && (target.closest('#gui') || target.closest('#gui-toggle'))),
+            isInteractive: (target) => !!(target && target.closest && (target.closest('#gui') || target.closest('#gui-toggle') || target.closest('#fullscreen-toggle'))),
         });
 
         this.gui = new GUIController({
@@ -445,6 +456,22 @@ class App {
 
     toggleGui() {
         if (this.gui) this.gui.toggle();
+    }
+
+    toggleFullscreen() {
+        if (document.fullscreenElement) {
+            document.exitFullscreen().catch(() => {});
+        } else {
+            document.documentElement.requestFullscreen().catch(() => {});
+        }
+    }
+
+    onFullscreenChange() {
+        if (!this.fullscreenToggle) return;
+        const active = !!document.fullscreenElement;
+        const label = active ? 'Exit fullscreen' : 'Enter fullscreen';
+        this.fullscreenToggle.setAttribute('aria-label', label);
+        this.fullscreenToggle.setAttribute('title', label);
     }
 }
 
