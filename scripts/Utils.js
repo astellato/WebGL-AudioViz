@@ -13,6 +13,10 @@ function isIOS(){
     return /(iPad|iPhone|iPod)/i.test( navigator.userAgent );
 }
 
+function isAndroid(){
+    return /Android/i.test( navigator.userAgent );
+}
+
 const clamp = (num, min, max) => {
     return Math.min(Math.max(num, min), max);
 }
@@ -73,4 +77,4 @@ function resolveTuning(defaults = {}, overrides = {}, owner = 'scene'){
     return Object.freeze({ ...defaults, ...overrides });
 }
 
-export { isMobile, isIOS, clamp, checkIsNan, hasWebGL2, hasMicrophone, hasTabAudioCapture, resolveTuning };
+export { isMobile, isIOS, isAndroid, clamp, checkIsNan, hasWebGL2, hasMicrophone, hasTabAudioCapture, resolveTuning };
