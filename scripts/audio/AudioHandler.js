@@ -18,7 +18,7 @@ import { AUDIO_FADE_SECONDS } from '../config.js';
 
 const DEFAULT_AUDIO_FILE = './audio/1048360_Creo---Drift.mp3';
 
-// The start overlay is removed once init() runs, so load failures after that point
+// The start gate retires once a source starts, so load failures after that point
 // would otherwise be invisible. Show them in a small banner instead of alert().
 function showAudioError(message){
     let banner = document.getElementById('audio-error');

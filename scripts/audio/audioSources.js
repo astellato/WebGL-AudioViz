@@ -1,8 +1,8 @@
 /*
     audioSources.js - the audio input choices, as pure data and logic.
 
-    Shared by the bootstrap (which decides between the start overlay and a
-    straight-in reload), persistence (which validates the remembered value),
+    Shared by the start gate (which marks the remembered source primary),
+    persistence (which validates the remembered value),
     and the GUI (which lists the choices). Kept free of DOM and Web Audio so it
     can be unit-tested and imported anywhere.
 
@@ -23,8 +23,8 @@ const AUDIO_SOURCE_LABELS = Object.freeze({
 
 /**
  * Decide which source to start with from the remembered value and what the
- * device can do. Returns null when nothing usable is remembered, which tells
- * the bootstrap to show the start overlay.
+ * device can do. Returns null when nothing usable is remembered (a first
+ * visit), so the start gate makes Default music primary.
  *
  * @param {number|null} remembered
  * @param {{canMic?: boolean, canTab?: boolean}} [capability]

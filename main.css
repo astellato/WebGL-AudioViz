@@ -42,39 +42,6 @@ a, button, input, select {
 	pointer-events: auto;
 }
 
-#overlay {
-	position: absolute;
-	font-size: 16px;
-	z-index: 2;
-	top: 0;
-	left: 0;
-	width: 100%;
-	height: 100%;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	flex-direction: column;
-	background: rgba(0,0,0,0.7);
-}
-
-	#overlay button {
-		background: transparent;
-		border: 0;
-		border: 2px solid rgb(255, 255, 255);
-		border-radius: 4px;
-		color: #ffffff;
-		padding: 12px 18px;
-		text-transform: uppercase;
-		cursor: pointer;
-	}
-
-.overlayStartText{
-	height: auto;
-	background-color: #000;
-	white-space: pre-wrap;
-	padding: 24px 24px;
-}
-
 #audio-error{
 	display: none;
 	position: absolute;
@@ -227,13 +194,15 @@ a, button, input, select {
 	opacity: 1;
 }
 
-/* CLICK/TAP HINT (reload start gate) */
+/* START GATE (the only start menu, centred) */
 #audio-hint{
 	display: none;
 	position: fixed;
 	left: 50%;
-	bottom: 32px;
-	transform: translateX(-50%);
+	top: 50%;
+	transform: translate(-50%, -50%);
+	max-width: calc(100vw - 32px);
+	box-sizing: border-box;
 	z-index: 7;
 	font-size: 14px;
 	letter-spacing: 0.03em;
@@ -283,6 +252,19 @@ a, button, input, select {
 
 	#audio-hint .gate-sources button[data-retry="true"]{
 		border-color: #ffffff;
+	}
+
+	#audio-hint .gate-info{
+		margin-top: 14px;
+		max-width: 60vw;
+		font-size: 12px;
+		line-height: 1.5;
+		text-align: center;
+		color: rgba(255, 255, 255, 0.75);
+	}
+
+	#audio-hint .gate-info p{
+		margin: 4px 0;
 	}
 
 	#audio-hint[aria-busy="true"] .gate-sources button{
