@@ -148,8 +148,8 @@ export const BEAT_PULSE = 0.15;
 
 // Control state / drift
 export const STORAGE_KEY = 'audioviz.control.v1';
-// The chosen audio source lives under its own key: the bootstrap reads it before
-// the app exists, to decide between the start overlay and a straight-in reload.
+// The chosen audio source lives under its own key: the start gate reads it before
+// the app exists, to mark the remembered source primary.
 export const AUDIO_STORAGE_KEY = 'audioviz.audio.v1';
 export const DRIFT_DEFAULT_SPEED_SECONDS = 60;
 export const DRIFT_SPEED_OPTIONS = [30, 60, 120];

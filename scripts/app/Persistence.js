@@ -95,7 +95,7 @@ function saveControlState(storage, state) {
 
 /**
  * The remembered audio source, or null when nothing valid is stored (so the
- * caller shows the start overlay, or falls back to Default music).
+ * caller falls back to Default music).
  * @param {{getItem: Function}} [storage]
  * @returns {number|null}
  */

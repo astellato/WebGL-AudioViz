@@ -3,8 +3,8 @@
     AppGuards.test.js - the App behaviour the gate is allowed to rely on.
 
     The bootstrap tests use a fake App, so this file pins the real one: the
-    pre-init begin guard, the reload begin that still initialises after a
-    failure, persistence only on success, two overlapping source switches, and
+    pre-init begin guard, the begin that still initialises after a failure
+    (first visit or reload alike), persistence only on success, two overlapping source switches, and
     the synchronous AudioContext unlock. If these ever change, the fake is no
     longer a faithful stand-in.
 
@@ -140,9 +140,7 @@ describe('App.begin guards', () => {
         await expect(first).resolves.toBe(true);
     });
 
-    it('a reload begin that fails still initialises and stores nothing', async () => {
-        expect(document.getElementById('overlay')).toBeNull();
-
+    it('a begin that fails still initialises and stores nothing', async () => {
         const pending = app.begin(AUDIOINPUTS.TAB);
         await tick();
         settle(0, { ok: false });
@@ -153,19 +151,29 @@ describe('App.begin guards', () => {
         expect(storedSource()).toBeNull();
     });
 
-    it('a first-visit begin that fails keeps the app uninitialised and stores nothing', async () => {
-        const overlay = document.createElement('div');
-        overlay.id = 'overlay';
-        document.body.appendChild(overlay);
+    it('a first-visit begin that fails also initialises, so the gate retries through setAudioSource', async () => {
+        // A first visit has nothing remembered; there is no separate start
+        // menu any more, so it must behave exactly like a reload.
+        expect(storedSource()).toBeNull();
 
         const pending = app.begin(AUDIOINPUTS.MIC);
         await tick();
         settle(0, { ok: false });
 
         await expect(pending).resolves.toBe(false);
-        expect(app.initialized).toBe(false);
-        expect(app.finishInit).not.toHaveBeenCalled();
+        expect(app.initialized).toBe(true);
+        expect(app.finishInit).toHaveBeenCalledTimes(1);
         expect(storedSource()).toBeNull();
+    });
+
+    it('the WebGL2 error is shown in the start gate node', () => {
+        document.body.innerHTML = '<div id="audio-hint" style="display:none"></div>';
+
+        app.showWebGL2Error();
+
+        const hint = document.getElementById('audio-hint');
+        expect(hint.style.display).toBe('block');
+        expect(hint.textContent).toMatch(/needs WebGL2/);
     });
 
     it('a begin after a failed reload begin is refused with no acquisition', async () => {

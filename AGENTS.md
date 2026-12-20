@@ -38,13 +38,13 @@ Notes:
 ## Repo layout
 
 ```
-index.html            page shell: start overlay, debug canvases, mount points
+index.html            page shell: debug canvases, mount points (no start menu markup)
 main.css              all styling
 scripts/
-  AudioSphere.js      bootstrap: creates App, wires the overlay or the reload gate
+  AudioSphere.js      bootstrap: creates App, mounts the start gate (or the WebGL2 note)
   app/                the application, framework-free
     App.js            owns the shared renderer, audio, scenes, controls
-    StartGate.js      reload start gate: source buttons, one attempt, input isolation
+    StartGate.js      the only start menu: source buttons, notes, one attempt, input isolation
     SceneManager.js   lazy scene lifecycle + per-frame dispatch
     ControlState.js   single source of truth for scene/variant/drift/debug
     Persistence.js    load/save control state to localStorage
@@ -186,8 +186,8 @@ installs it from a git tag and imports scenes by subpath, e.g.
 - **Run `npm test` before claiming work is done** and keep the suite green.
   Add or adjust tests when you change behavior — don't just make the suite pass.
 - **Verify visual changes in the browser.** Start `npm run dev` (HTTPS) and
-  look, rather than assuming a shader/scene renders correctly. The start overlay
-  has a "PLAY DEFAULT MUSIC" path for testing without a mic.
+  look, rather than assuming a shader/scene renders correctly. The start gate
+  has a "Default music" button for testing without a mic.
 - **Keep changes scoped.** Match surrounding style and don't reformat or
   "improve" unrelated code in the same change.
 
