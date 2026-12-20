@@ -17,6 +17,7 @@ import { butterchurnSceneDefinition } from './ButterchurnScene.js';
 import { witnessVaultDefinition } from './WitnessVaultScene.js';
 import { sunsetDriveDefinition } from './SunsetDriveScene.js';
 import { christmasDefinition } from './ChristmasScene.js';
+import { polyworldDefinition } from './PolyworldScene.js';
 
 const SCENE_DEFINITIONS = [
     blobSceneDefinition,
@@ -28,6 +29,7 @@ const SCENE_DEFINITIONS = [
     witnessVaultDefinition,
     sunsetDriveDefinition,
     christmasDefinition,
+    polyworldDefinition,
 ];
 
 export { SCENE_DEFINITIONS };

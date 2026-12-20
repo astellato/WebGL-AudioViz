@@ -7,6 +7,7 @@ import { particleDanceSceneDefinition } from '../../scripts/scenes/ParticleDance
 import { witnessVaultDefinition } from '../../scripts/scenes/WitnessVaultScene.js';
 import { sunsetDriveDefinition } from '../../scripts/scenes/SunsetDriveScene.js';
 import { christmasDefinition } from '../../scripts/scenes/ChristmasScene.js';
+import { polyworldDefinition } from '../../scripts/scenes/PolyworldScene.js';
 
 // The stock AfterimagePass sizes itself from the window when it is built.
 globalThis.window ??= { innerWidth: 1280, innerHeight: 720 };
@@ -54,6 +55,7 @@ const definitions = [
   witnessVaultDefinition,
   sunsetDriveDefinition,
   christmasDefinition,
+  polyworldDefinition,
 ];
 
 it.each(definitions.map((d) => [d.name, d]))('%s gives back its GPU resources when disposed', (name, definition) => {
