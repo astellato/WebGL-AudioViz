@@ -1,12 +1,14 @@
 /*
-    StartGate.js - the reload start gate: choose a source, then start audio.
+    StartGate.js - the start gate: choose a source, then start audio.
 
-    On a later load the app skips the start overlay, so this module offers the
-    supported sources as real buttons inside the existing #audio-hint node (the
-    remembered one primary) and runs one attempt at a time. It also keeps the
-    app's global keyboard and gesture handlers from acting on presses aimed at
-    the gate, and follows a gate-started key press to its release through a
-    temporary document-level listener pair - never a window-level one.
+    The page's only start menu, on a first visit and on every later load. It
+    offers the supported sources as real buttons inside the existing
+    #audio-hint node (the remembered one primary, else Default music), with the
+    notes a newcomer needs beneath them, and runs one attempt at a time. It
+    also keeps the app's global keyboard and gesture handlers from acting on
+    presses aimed at the gate, and follows a gate-started key press to its
+    release through a temporary document-level listener pair - never a
+    window-level one.
 
     Copyright © 2021 Anthony Stellato
 */
@@ -18,6 +20,9 @@ import { loadAudioSource } from './Persistence.js';
 // (touch), window KeyboardController and App.onKeyUp (keys), document
 // App.onDoubleClick. The gate contains exactly these and nothing else.
 const ISOLATED_EVENTS = Object.freeze(['touchstart', 'touchmove', 'touchend', 'keydown', 'keyup', 'dblclick']);
+
+// The default track's credit, shown under the sources.
+const CREDIT = Object.freeze({ text: 'Audio is Drift by ', link: 'Creo', href: 'https://creo.fanlink.to/drift' });
 
 /**
  * The reload start gate. Activation is only reachable through a real click on
@@ -113,7 +118,35 @@ class StartGate {
 
         this.root.appendChild(status);
         this.root.appendChild(sources);
+        this.root.appendChild(this._buildInfo());
         this._el = { status, sources, buttons };
+    }
+
+    _buildInfo() {
+        const info = this.doc.createElement('div');
+        info.className = 'gate-info';
+        info.setAttribute('data-gate-info', '');
+
+        const line = (text) => {
+            const p = this.doc.createElement('p');
+            p.textContent = text;
+            info.appendChild(p);
+            return p;
+        };
+
+        line('Microphone: please allow the use of your mic.');
+        if (this.canTab) line('Tab audio: pick the tab next and tick “Share tab audio”.');
+
+        const credit = line(CREDIT.text);
+        const link = this.doc.createElement('a');
+        link.href = CREDIT.href;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.textContent = CREDIT.link;
+        credit.appendChild(link);
+
+        line('Works best with music playing and a direct audio input.');
+        return info;
     }
 
     _attach() {

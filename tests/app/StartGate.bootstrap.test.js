@@ -47,6 +47,10 @@ vi.mock('../../scripts/app/App.js', () => {
             return this._acquire('begin', input);
         }
 
+        showWebGL2Error() {
+            this.webgl2Errors = (this.webgl2Errors || 0) + 1;
+        }
+
         setAudioSource(input) {
             this.dispatches++;
             // App.js:386 - without an audio handler the switch cannot run.
@@ -379,21 +383,67 @@ describe('reload start gate - real bootstrap', () => {
         expect(H.app.acquisitions).toEqual([3]);
     });
 
-    it('control: nothing remembered keeps the original overlay', async () => {
+    it('the page ships no other start menu, so nothing can show before the module runs', () => {
+        // installPage() loads index.html without running any script: this is
+        // what a visitor sees while the bundle is still loading.
+        expect(document.getElementById('overlay')).toBeNull();
+        expect(document.querySelectorAll('button[id$="Button"]')).toHaveLength(0);
+        expect(document.getElementById('audio-hint').children).toHaveLength(0);
+    });
+
+    it('a first visit (nothing remembered) gets the same gate, with Default music primary', async () => {
         localStorage.clear();
         await import('../../scripts/AudioSphere.js');
 
-        expect(document.getElementById('overlay')).not.toBeNull();
-        expect(document.getElementById('startButton')).not.toBeNull();
-        expect(document.getElementById('audio-hint').style.display).not.toBe('block');
+        expect(document.getElementById('audio-hint').style.display).toBe('block');
+        const sources = [...document.querySelectorAll('#audio-hint button[data-source]')]
+            .map((button) => button.dataset.source);
+        expect(sources).toEqual(['1', '2', '3']);
+        expect(document.querySelector('#audio-hint button[data-primary="true"]').dataset.source).toBe('1');
         expect(H.app.dispatches).toBe(0);
     });
 
-    it('control: a device without WebGL2 keeps the original overlay', async () => {
+    it('a first-visit failure keeps the gate up and retries through setAudioSource', async () => {
+        localStorage.clear();
+        await import('../../scripts/AudioSphere.js');
+
+        tap(buttonFor(2));
+        await settle(false);
+        expect(document.getElementById('audio-hint').style.display).toBe('block');
+        expect(buttonFor(1)).not.toBeNull();
+
+        tap(buttonFor(1));
+        expect(H.pending.at(-1).kind).toBe('setAudioSource');
+        expect(acquisitionsOf(1)).toBe(1);
+    });
+
+    it('the gate carries the old start notes and the music credit', async () => {
+        await import('../../scripts/AudioSphere.js');
+
+        const info = document.querySelector('#audio-hint [data-gate-info]');
+        expect(info).not.toBeNull();
+        expect(info.textContent).toMatch(/allow the use of your mic/);
+        expect(info.textContent).toMatch(/Share tab audio/);
+        expect(info.textContent).toMatch(/Works best with music playing/);
+        const credit = info.querySelector('a');
+        expect(credit.textContent).toBe('Creo');
+        expect(credit.getAttribute('href')).toBe('https://creo.fanlink.to/drift');
+    });
+
+    it('the tab note is left out where tab capture is unsupported', async () => {
+        H.capabilities.canTab = false;
+        await import('../../scripts/AudioSphere.js');
+
+        const info = document.querySelector('#audio-hint [data-gate-info]');
+        expect(info.textContent).not.toMatch(/Share tab audio/);
+    });
+
+    it('control: a device without WebGL2 gets the error and no source buttons', async () => {
         H.capabilities.canWebGL2 = false;
         await import('../../scripts/AudioSphere.js');
 
-        expect(document.getElementById('overlay')).not.toBeNull();
+        expect(H.app.webgl2Errors).toBe(1);
+        expect(document.querySelectorAll('#audio-hint button[data-source]')).toHaveLength(0);
         expect(H.app.dispatches).toBe(0);
     });
 

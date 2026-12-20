@@ -79,9 +79,9 @@ class App {
     /**
      * The single entry point for entering the app. Builds the audio graph and
      * unlocks the AudioContext synchronously (still inside the calling user
-     * gesture), then awaits the source before building the rest. Returns false -
-     * leaving the overlay/hint in place - when the source can't start, so the
-     * user can retry.
+     * gesture), then awaits the source before building the rest. Returns false
+     * when the source can't start; the start gate stays up so the user can
+     * retry.
      *
      * @param {number} input one of AUDIOINPUTS.DEFAULT / MIC / TAB
      * @returns {Promise<boolean>}
@@ -91,7 +91,7 @@ class App {
         this._beginPending = true;
         try {
             // three r186's WebGLRenderer needs WebGL2; without it, constructing
-            // the renderer throws and (overlay already gone) leaves a black screen.
+            // the renderer throws and leaves a black screen.
             if (!hasWebGL2()) {
                 this.showWebGL2Error();
                 return false;
@@ -105,17 +105,13 @@ class App {
             }
 
             const result = await this.audioHandler.setSource(input);
-            const overlay = document.getElementById('overlay');
 
             if (result.ok) {
                 this.audioType = input;
                 saveAudioSource(localStorage, input);
-            } else if (overlay) {
-                // First visit: keep the overlay up so the user can try another button.
-                return false;
             }
-            // A reload with a failed source still enters the app (no source), so the
-            // GUI and the click/tap hint give the user a way to retry.
+            // A failed source still enters the app (no source), so the GUI and the
+            // start gate, which stays up with a retry, give the user a way back in.
 
             this.finishInit();
             this.initialized = true;
@@ -126,9 +122,6 @@ class App {
     }
 
     finishInit() {
-        const overlay = document.getElementById('overlay');
-        if (overlay) overlay.remove();
-
         this.container = document.getElementById('container');
 
         // MSAA doesn't apply to EffectComposer's render targets, so antialiasing
@@ -292,9 +285,11 @@ class App {
     }
 
     showWebGL2Error() {
-        const overlay = document.getElementById('overlay');
-        if (overlay) {
-            overlay.innerHTML = '<div class="overlayStartText">This visualizer needs WebGL2, which this browser or device does not support.</div>';
+        // Shown in the start gate's place; the bootstrap mounts no gate then.
+        const hint = document.getElementById('audio-hint');
+        if (hint) {
+            hint.innerHTML = '<div class="gate-status">This visualizer needs WebGL2, which this browser or device does not support.</div>';
+            hint.style.display = 'block';
         }
     }
 
