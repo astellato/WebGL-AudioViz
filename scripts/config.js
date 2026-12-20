@@ -13,6 +13,75 @@ import { Vector3 } from 'three';
 export const FFT_SIZE = 2048;
 export const AUDIO_LEVELS = 6;
 
+// Polyworld: a repeating map in triangle-grid units. The flight is free to
+// turn anywhere; the far corners of the view must fit inside half the map.
+export const POLYWORLD = {
+    size: 192, tile: 24, maxLevel: 4, bank: .42,
+    start: { x: 94, z: 100, heading: .52 },
+    altitude: 22, speedClimb: 2.5, fov: 49, pitch: 1.035,
+    idleSpeed: .95, peakSpeed: 20.4, speedSeconds: .62,
+    change: { bands: AUDIO_LEVELS, fastSeconds: .43, slowSeconds: 4, threshold: .115, cooldownSeconds: 2.6 },
+    turnSeconds: 2.3, turnAngle: .92,
+    // The front reaches the near edge on the beat. Its distant origin
+    // stays behind the flight and within half a map of the camera.
+    rippleSpeed: 38, rippleSeconds: 1.8, rippleRadius: 56, rippleFan: 1.32,
+    rippleInterval: .85, rippleHeight: 1.9, rippleHalfWidth: 5.3,
+    // Decks at three heights, the flock flying between the upper two. Each
+    // samples the shared density field at its own offset, the upper ones
+    // transposed so their shapes differ, and drifts with a whole multiple
+    // of the wind so it wraps with the map. sparse raises the threshold.
+    clouds: {
+        spacing: .31, threshold: 1.62, step: .36, growth: .12,
+        decks: [
+            { base: 8.7, layers: 3, offset: [0, 0], wind: 1, sparse: 0 },
+            { base: 12.4, layers: 2, offset: [61, 23], wind: 2, sparse: .05 },
+            { base: 16.8, layers: 1, offset: [37, 109], wind: 3, sparse: .38 },
+        ],
+    },
+    // Sketches: switch each on or off to compare them.
+    extras: { flock: true, grove: true, lanterns: true },
+    // Flies ahead of and below the camera, above the clouds. The wings beat
+    // once per estimated beat; strong beats scatter the formation.
+    flock: {
+        count: 17, size: .6, ahead: 6, drop: 7.5, lead: .7, spread: [3.2, 2.2, .9],
+        scatterStrength: .8, kick: 4.5, spring: 6, damping: 2.4,
+    },
+    // Trees on inland triangles. Louder mids grow more.
+    grove: { trees: .08, inland: 1.2, growSeconds: 1.4, pulseSeconds: .25 },
+    // Released from land on beats, as if by people below, carried up and
+    // along by the wind. At night the nearest few light their surroundings.
+    lanterns: {
+        count: 80, size: 1.8, lifeSeconds: 7, rise: [.7, 1.6], interval: .4, perBeat: 2,
+        reach: [3, 28], width: [5, .55], tries: 8,
+        lights: 12, falloff: .45, tint: 6, glow: .06,
+    },
+    // Night: the world dims, and slanted shafts of moonlight drift across it
+    // with the wind, each leaving a pool of light where it meets the ground.
+    moonlight: {
+        dim: .62, shafts: 5, lifeSeconds: [9, 15], fade: [2, 3], radius: [1.6, 3.2],
+        reach: [4, 30], width: [4, .5], top: 19, lift: 4, beam: .11,
+    },
+    variants: [
+        {
+            name: 'Cascade', deep: '#18385e', sea: '#258cc6', shoal: '#5be3ea',
+            grove: '#11624b', grass: '#37ba6b', sunlit: '#ace563', sand: '#ffb411',
+            cloud: '#e5faff', shade: '#82c6ed', haze: '#9ad9ef', lantern: '#ffcf6b', night: 0,
+        },
+        {
+            name: 'Afterglow', deep: '#211c53', sea: '#4954ac', shoal: '#ec89b2',
+            grove: '#153357', grass: '#168987', sunlit: '#e9c47b', sand: '#ff7950',
+            cloud: '#ffe2cd', shade: '#ad86c5', haze: '#efaac6', lantern: '#ffb25c', night: 0,
+        },
+        {
+            // Moonlit and cool, so the lanterns are the warmest thing in view.
+            name: 'Night', deep: '#03081a', sea: '#0a1736', shoal: '#1f4a70',
+            grove: '#04121b', grass: '#0f2a2e', sunlit: '#33585a', sand: '#5a4330',
+            cloud: '#8494bb', shade: '#1a2342', haze: '#0a1430', lantern: '#ffaa45', night: 1,
+            moon: '#a9c8ff',
+        },
+    ],
+};
+
 export const CHRISTMAS = {
     tourSeconds: 127,
     // One roll per visit to the window and globe, independent of frame rate.

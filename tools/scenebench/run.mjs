@@ -44,7 +44,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../..');
 const cache = path.join(here, '.cache');
 const SCENES = ['blob', 'fairydust', 'tunnel', 'lightfall', 'particles', 'butterchurn',
-    'witness-vault', 'sunset-drive', 'christmas-hearth'];
+    'witness-vault', 'sunset-drive', 'christmas-hearth', 'polyworld'];
 
 function parseArgs(argv) {
     const options = {};
