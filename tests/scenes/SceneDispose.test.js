@@ -74,6 +74,10 @@ it.each(definitions.map((d) => [d.name, d]))('%s gives back its GPU resources wh
     targets.push(composer.renderTarget1, composer.renderTarget2);
     for (const target of targets) watched.push([`render target ${target.width}x${target.height}`, watchDispose(target)]);
   }
+  // A scene without a composer may still hold a target of its own (Blob).
+  for (const value of Object.values(scene)) {
+    if (value?.isWebGLRenderTarget) watched.push(['the scene\'s own render target', watchDispose(value)]);
+  }
   scene.scene.traverse((object) => {
     if (object.isInstancedMesh) watched.push([`instanced mesh ${object.type}`, watchDispose(object)]);
     if (object.geometry) watched.push([`geometry of ${object.type}`, watchDispose(object.geometry)]);
@@ -86,12 +90,10 @@ it.each(definitions.map((d) => [d.name, d]))('%s gives back its GPU resources wh
   expect(kept).toEqual([]);
 });
 
-it('the Blob and Light Fall chains hold bloom targets that must be released', () => {
+it('the Light Fall chain holds bloom targets that must be released', () => {
   // Guards the check above: if the walk stopped finding the bloom mip chain, it would pass vacuously.
-  for (const definition of [blobSceneDefinition, lightFallSceneDefinition]) {
-    const scene = definition.create(context);
-    scene.activate();
-    expect(renderTargets(scene.postProcess.composer.passes).length).toBeGreaterThanOrEqual(10);
-    scene.dispose();
-  }
+  const scene = lightFallSceneDefinition.create(context);
+  scene.activate();
+  expect(renderTargets(scene.postProcess.composer.passes).length).toBeGreaterThanOrEqual(10);
+  scene.dispose();
 });

@@ -165,7 +165,7 @@ installs it from a git tag and imports scenes by subpath, e.g.
   passes the same object to `ThreeVisualizer`; the host overrides any of them
   with `context.tuning`, and the scene reads `this.tuning`. Unknown keys throw
   (`resolveTuning` in `Utils.js`). Today: Blob (`BLOB` in `config.js`:
-  `audioSensitivity`, `outlineAbove`, `outlineBelow`), Audio Tunnel and Fairy
+  `audioSensitivity`), Audio Tunnel and Fairy
   Dust (`slowFrameSeconds`), Christmas Hearth (`textureUrl`, a function from
   surface name to URL; `painting` is optional, and a host that throws or
   returns nothing for it gets a shader-painted picture instead; the stocking
@@ -244,7 +244,15 @@ installs it from a git tag and imports scenes by subpath, e.g.
   (`OutputFusion.js`, through the handler's `addFilmGrainOutputPass` and
   `addUnrealBloomOutputPass`). Not a pass that samples between pixels (FXAA,
   a chromatic split, an upscale): it would blend before converting instead of
-  after, which brightens fringes measurably.
+  after, which brightens fringes measurably. Blob's FXAA does convert: its look
+  was made with it, so there was no earlier picture to match.
+- **Do not multisample a render target for phones or the TV.** On a Pixel 8 at
+  618x1372 a 4x multisampled target costs 1.8 ms even with nothing in it (2.8
+  with its depth resolved, three's default), against 0.33 without; Blob with
+  FXAA in its one output pass takes 0.85 in all. The desktop GPU hides this.
+- **A phone has no timer queries**, so the bench reports no GPU time there. Draw
+  a batch of frames back to back, `readPixels` one pixel to wait for the GPU,
+  and divide the wall time.
 - The bench needs Playwright (from the project, else the npx cache: run
   `npx playwright --version` once) and a GPU-backed Chrome: if it reports
   SwiftShader, its times mean nothing. Other work on the GPU skews them, which

@@ -1,217 +1,156 @@
 /*
-    BlobShader.js - A distortion shader
+    BlobShader.js - the blob, and the glow and stars behind it.
 
-    Color based on iq's palette article
-        https://www.iquilezles.org/www/articles/palettes/palettes.htm
-
-    Distortion based on Jaume Sanchez's (spite) article on displacement
-        https://www.clicktorelease.com/blog/vertex-displacement-noise-3d-webgl-glsl-three-js/
+    The surface is a sphere whose radius varies with direction, and the radius is
+    an exponential, so it is always above zero: however loud the music gets, the
+    blob swells and dents but never folds through itself. Its height is a sum of
+    travelling sine waves in a gently bent space, which has an exact slope: the
+    same few sines that move a vertex also give its normal, and so the lighting.
 
     Copyright © 2021 Anthony Stellato
 */
 
-import { Vector3 } from 'three';
+export const blobVertex = /* glsl */`
+    uniform float radius;
+    uniform float bend;
+    uniform vec3 bendPhase;
+    uniform vec4 waves[WAVES];      // xyz: direction times frequency, w: phase
+    uniform float heights[WAVES];
+    uniform vec4 ripples[RIPPLES];  // xyz: where it starts, w: how far it has travelled
+    uniform float ripplePower[RIPPLES];
 
-const BlobShader = {
-    uniforms: {
-        uTime: { value: 0 },
-        uSpeed: { value: 0.3 },
-        uNoiseDensity: { value: 1.5 },
-        uNoiseStrength: { value: .12 },
-        uFreq: { value: 3 },
-        uAmp: { value: 6 },
-        uHue: { value: 0.75 },
-        uOffset: { value: 0.15 },
-        uDisplace: { value: 0 },
-        uAlpha: { value: 1 },
-        uBrightness: { value: new Vector3(0.5, 0.5, 0.4) },
-        uContrast: { value: new Vector3(0.2, 0.4, 0.2) },
-        uOscilation: { value: new Vector3(1.0, 0.7, 0) },
-        uPhase: { value: new Vector3(0, 0.10, 0.20) },
-    },
+    varying vec3 vNormal;
+    varying vec3 vEye;
+    varying float vHeight;
 
-    vertexShader: /* glsl */`
+    void main() {
+        vec3 n = position;
+        vec3 p = n + bend * sin(2. * n.yzx + bendPhase);
 
-        varying vec2 vUv;
-        varying float vDistort;
+        float height = 0.;
+        vec3 slope = vec3(0.);
+        for (int i = 0; i < WAVES; i++) {
+            float angle = dot(waves[i].xyz, p) + waves[i].w;
+            height += heights[i] * sin(angle);
+            slope += heights[i] * cos(angle) * waves[i].xyz;
+        }
+        // Back through the bend, by the chain rule.
+        slope += 2. * bend * cos(2. * n + bendPhase.zxy) * slope.zxy;
 
-        uniform float uTime;
-        uniform float uSpeed;
-        uniform float uNoiseStrength;
-        uniform float uNoiseDensity;
-        uniform float uFreq;
-        uniform float uAmp;
-        uniform float uOffset;
-        uniform float uDisplace;
-
-        // Classic Perlin noise, periodic variant ("pnoise") only.
-        // The non-periodic "cnoise" copy was removed (unused):
-        // Author:  Stefan Gustavson (stefan.gustavson@liu.se)
-        // Version: 2011-10-11
-        //
-        // Many thanks to Ian McEwan of Ashima Arts for the
-        // ideas for permutation and gradient selection.
-        //
-        // Copyright (c) 2011 Stefan Gustavson. All rights reserved.
-        // Distributed under the MIT license. See LICENSE file.
-        // https://github.com/ashima/webgl-noise
-        //
-
-        vec3 mod289(vec3 x)
-        {
-            return x - floor(x * (1.0 / 289.0)) * 289.0;
+        // A beat sends a ring from one side of the blob to the other.
+        for (int i = 0; i < RIPPLES; i++) {
+            float x = (dot(ripples[i].xyz, n) - 1. + ripples[i].w) / RIPPLE_WIDTH;
+            float ring = ripplePower[i] * exp(-x * x);
+            height += ring;
+            slope -= ring * 2. * x / RIPPLE_WIDTH * ripples[i].xyz;
         }
 
-        vec4 mod289(vec4 x)
-        {
-            return x - floor(x * (1.0 / 289.0)) * 289.0;
+        vec4 eye = modelViewMatrix * vec4(n * radius * exp(height), 1.);
+        // Lean away from the climb: only the slope along the sphere counts.
+        vNormal = normalMatrix * (n - slope + n * dot(n, slope));
+        vEye = -eye.xyz;
+        vHeight = height;
+        gl_Position = projectionMatrix * eye;
+    }
+`;
+
+export const blobFragment = /* glsl */`
+    uniform vec3 low, mid, high, rim;
+    uniform float shift, glow;
+    uniform int surface;
+
+    varying vec3 vNormal;
+    varying vec3 vEye;
+    varying float vHeight;
+
+    vec3 ramp(float t) {
+        t = clamp(t, 0., 1.) * 2.;
+        return mix(mix(low, mid, smoothstep(0., 1., t)), high, smoothstep(1., 2., t));
+    }
+
+    void main() {
+        vec3 n = normalize(vNormal), v = normalize(vEye);
+        vec3 key = normalize(vec3(-.45, .75, .6));
+        float away = 1. - clamp(dot(n, v), 0., 1.);
+        float soft = .5 + .5 * dot(n, key);
+        float gloss = pow(max(dot(n, normalize(key + v)), 0.), 60.);
+        // Colour follows height, and leans top to bottom so no moment is one flat colour.
+        float tone = .42 + shift + .6 * vHeight + .28 * n.y;
+
+        vec3 color;
+        if (surface == PEARL) {
+            // A pale body with a film whose colour turns with the viewing angle.
+            vec3 film = .5 + .5 * cos(6.2832 * (.9 * away + vHeight + shift + vec3(0., .33, .67)));
+            color = mix(mid, film, .25 + .6 * away) * (.06 + .95 * soft * soft)
+                + rim * pow(away, 4.) * (.2 + .6 * glow) + .45 * gloss;
+        } else if (surface == GLASS) {
+            // A dark body lit along its edges.
+            color = ramp(tone) * (.02 + .1 * soft + 1.1 * pow(away, 1.8) * (.6 + glow))
+                + rim * pow(away, 5.) * .7 + .6 * gloss * gloss * gloss;
+        } else {
+            color = ramp(tone) * (.08 + 1.05 * soft * soft)
+                + rim * pow(away, 3.) * (.3 + .7 * glow) + .16 * gloss;
         }
+        gl_FragColor = vec4(color, 1.);
+    }
+`;
 
-        vec4 permute(vec4 x)
-        {
-            return mod289(((x*34.0)+1.0)*x);
-        }
+export const glowVertex = /* glsl */`
+    varying vec2 vAt;
+    void main() {
+        vAt = position.xy;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+    }
+`;
 
-        vec4 taylorInvSqrt(vec4 r)
-        {
-            return 1.79284291400159 - 0.85373472095314 * r;
-        }
+export const glowFragment = /* glsl */`
+    uniform vec3 rim;
+    uniform float glow;
+    varying vec2 vAt;
+    void main() {
+        float fall = max(0., 1. - dot(vAt, vAt));
+        vec4 light = sRGBTransferOETF(vec4(rim * fall * fall * fall * (.012 + .05 * glow), 1.));
+        // So dark a gradient has fewer shades than pixels: scatter them, by up to
+        // half a shade as the target stores it, so it does not band.
+        float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
+        light.rgb = max(light.rgb + (noise - .5) / 255., 0.);
+        gl_FragColor = sRGBTransferEOTF(light);
+    }
+`;
 
-        vec3 fade(vec3 t) {
-            return t*t*t*(t*(t*6.0-15.0)+10.0);
-        }
+export const starVertex = /* glsl */`
+    uniform float travel, trail, turn, twist, pixels, sparkle;
+    attribute float seed;
+    attribute float age;    // 0 at the star, 1 at the end of its trail
+    varying float vLight;
+    varying float vAge;
+    void main() {
+        vec3 p = position;
+        p.z = mod(p.z + travel, STAR_DEPTH) - STAR_DEPTH;
+        float near = 1. + p.z / STAR_DEPTH;
+        // Where the star was a moment ago: farther off, and not yet turned as far.
+        p.z -= age * trail;
+        float angle = turn - age * twist;
+        p.xy = mat2(cos(angle), sin(angle), -sin(angle), cos(angle)) * p.xy;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
+        gl_PointSize = pixels * (1.4 + 2.2 * near * seed);
+        // Fade in from the distance, and out again before reaching the blob.
+        vLight = smoothstep(0., .35, near) * (1. - smoothstep(.8, .95, near))
+            * (.2 + .5 * seed + sparkle * fract(seed * 57.));
+        vAge = age;
+    }
+`;
 
-        // Classic Perlin noise, periodic variant
-        float pnoise(vec3 P, vec3 rep)
-        {
-            vec3 Pi0 = mod(floor(P), rep); // Integer part, modulo period
-            vec3 Pi1 = mod(Pi0 + vec3(1.0), rep); // Integer part + 1, mod period
-            Pi0 = mod289(Pi0);
-            Pi1 = mod289(Pi1);
-            vec3 Pf0 = fract(P); // Fractional part for interpolation
-            vec3 Pf1 = Pf0 - vec3(1.0); // Fractional part - 1.0
-            vec4 ix = vec4(Pi0.x, Pi1.x, Pi0.x, Pi1.x);
-            vec4 iy = vec4(Pi0.yy, Pi1.yy);
-            vec4 iz0 = Pi0.zzzz;
-            vec4 iz1 = Pi1.zzzz;
-
-            vec4 ixy = permute(permute(ix) + iy);
-            vec4 ixy0 = permute(ixy + iz0);
-            vec4 ixy1 = permute(ixy + iz1);
-
-            vec4 gx0 = ixy0 * (1.0 / 7.0);
-            vec4 gy0 = fract(floor(gx0) * (1.0 / 7.0)) - 0.5;
-            gx0 = fract(gx0);
-            vec4 gz0 = vec4(0.5) - abs(gx0) - abs(gy0);
-            vec4 sz0 = step(gz0, vec4(0.0));
-            gx0 -= sz0 * (step(0.0, gx0) - 0.5);
-            gy0 -= sz0 * (step(0.0, gy0) - 0.5);
-
-            vec4 gx1 = ixy1 * (1.0 / 7.0);
-            vec4 gy1 = fract(floor(gx1) * (1.0 / 7.0)) - 0.5;
-            gx1 = fract(gx1);
-            vec4 gz1 = vec4(0.5) - abs(gx1) - abs(gy1);
-            vec4 sz1 = step(gz1, vec4(0.0));
-            gx1 -= sz1 * (step(0.0, gx1) - 0.5);
-            gy1 -= sz1 * (step(0.0, gy1) - 0.5);
-
-            vec3 g000 = vec3(gx0.x,gy0.x,gz0.x);
-            vec3 g100 = vec3(gx0.y,gy0.y,gz0.y);
-            vec3 g010 = vec3(gx0.z,gy0.z,gz0.z);
-            vec3 g110 = vec3(gx0.w,gy0.w,gz0.w);
-            vec3 g001 = vec3(gx1.x,gy1.x,gz1.x);
-            vec3 g101 = vec3(gx1.y,gy1.y,gz1.y);
-            vec3 g011 = vec3(gx1.z,gy1.z,gz1.z);
-            vec3 g111 = vec3(gx1.w,gy1.w,gz1.w);
-
-            vec4 norm0 = taylorInvSqrt(vec4(dot(g000, g000), dot(g010, g010), dot(g100, g100), dot(g110, g110)));
-            g000 *= norm0.x;
-            g010 *= norm0.y;
-            g100 *= norm0.z;
-            g110 *= norm0.w;
-            vec4 norm1 = taylorInvSqrt(vec4(dot(g001, g001), dot(g011, g011), dot(g101, g101), dot(g111, g111)));
-            g001 *= norm1.x;
-            g011 *= norm1.y;
-            g101 *= norm1.z;
-            g111 *= norm1.w;
-
-            float n000 = dot(g000, Pf0);
-            float n100 = dot(g100, vec3(Pf1.x, Pf0.yz));
-            float n010 = dot(g010, vec3(Pf0.x, Pf1.y, Pf0.z));
-            float n110 = dot(g110, vec3(Pf1.xy, Pf0.z));
-            float n001 = dot(g001, vec3(Pf0.xy, Pf1.z));
-            float n101 = dot(g101, vec3(Pf1.x, Pf0.y, Pf1.z));
-            float n011 = dot(g011, vec3(Pf0.x, Pf1.yz));
-            float n111 = dot(g111, Pf1);
-
-            vec3 fade_xyz = fade(Pf0);
-            vec4 n_z = mix(vec4(n000, n100, n010, n110), vec4(n001, n101, n011, n111), fade_xyz.z);
-            vec2 n_yz = mix(n_z.xy, n_z.zw, fade_xyz.y);
-            float n_xyz = mix(n_yz.x, n_yz.y, fade_xyz.x);
-            return 2.2 * n_xyz;
-        }
-
-        mat3 rotation3dY(float angle) {
-            float s = sin(angle);
-            float c = cos(angle);
-
-            return mat3(
-                c, 0.0, -s,
-                0.0, 1.0, 0.0,
-                s, 0.0, c
-            );
-        }
-
-        vec3 rotateY(vec3 v, float angle) {
-            return rotation3dY(angle) * v;
-        }
-
-        float remap(float value, float inMin, float inMax, float outMin, float outMax) {
-            return outMin + (outMax - outMin) * (value - inMin) / (inMax - inMin);
-        }
-
-        void main() {
-            vUv = uv;
-            
-            float t = uTime * uSpeed;
-            //float distortion = pnoise((normal + t) * uNoiseDensity, vec3(10.0)) * uNoiseStrength;
-            float distortion = pnoise((normal) * uNoiseDensity, vec3(2.*PI)) * uNoiseStrength;
-
-            // uniform displacement along the normal, driven by audio (replaces CPU deformation)
-            vec3 pos = position + (normal * (distortion + uDisplace));
-
-            float angle = sin(uv.y * uFreq + t) * uAmp;
-            pos = rotateY(pos, angle);
-
-            pos *= remap(sin(uTime + uOffset), -1.0, 1.0, 1.0, 1.2);
-
-            vDistort = distortion;
-
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.);
-        }`,
-
-    fragmentShader: /* glsl */`
-        varying vec2 vUv;
-        varying float vDistort;
-
-        uniform float uTime;
-        uniform float uHue;
-        uniform float uAlpha;
-        uniform vec3 uBrightness;
-        uniform vec3 uContrast;
-        uniform vec3 uOscilation;
-        uniform vec3 uPhase;
-
-        vec3 cosPalette(float t, vec3 a, vec3 b, vec3 c, vec3 d) {
-            return a + b * cos(6.28318 * (c * t + d));
-        }   
-
-        void main() {
-            float distort = vDistort * 2.0;
-            vec3 color = cosPalette(uHue + distort, uBrightness, uContrast, uOscilation, uPhase);
-
-            gl_FragColor = vec4(color, uAlpha);
-        }`
-};
-
-export { BlobShader };
+export const starFragment = /* glsl */`
+    varying float vLight;
+    varying float vAge;
+    void main() {
+        #ifdef TRAIL
+            float shape = TRAIL * pow(max(0., 1. - vAge), TRAIL_FADE);
+        #else
+            vec2 d = gl_PointCoord * 2. - 1.;
+            float shape = max(0., 1. - dot(d, d));
+        #endif
+        gl_FragColor = vec4(vec3(.85, .92, 1.) * vLight * shape, 1.);
+    }
+`;

@@ -1,222 +1,247 @@
 /*
-    BlobScene.js - the original animated blob sphere over a starfield, migrated
-    to ThreeVisualizer. It is the first scene in the lineup, so its Default
-    variant must reproduce the pre-refactor look exactly.
+    BlobScene.js - a lit blob that swells, lobes and ripples with the music, over
+    a quiet field of stars.
 
-    The starfield runs on mobile too now (the old `showBackground = !isMobile`
-    gate is gone); the lower mobile pixel ratio is the quality tier.
+    Each frequency band moves one size of wave on the surface: the bass slow
+    swells, the mids lobes, the treble a fine shimmer. A beat sends a ring across.
+
+    It is drawn once, and the one pass that puts it on the screen smooths its
+    edges (FXAA). Multisampling the target instead looks the same and costs a
+    phone more than the whole rest of the scene; see AGENTS.md.
 
     Copyright © 2021 Anthony Stellato
 */
 
 import * as THREE from 'three';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ThreeVisualizer } from './ThreeVisualizer.js';
-import { BlobShader } from '../shaders/BlobShader.js';
-import { StarFieldShader } from '../shaders/StarFieldShader.js';
+import { BLOB, BLOB_SHAPE } from '../config.js';
+import { outputAfter } from '../OutputFusion.js';
 import {
-    SPHERE_RADIUS, SPHERE_RESOLUTION, DISPLACE_STRENGTH, NOISE_MAX,
-    BRIGHTNESS_MIN, CONTRAST_MIN, OSCILATION_MIN, PHASE_MIN,
-    BRIGHTNESS_MULT, CONTRAST_MULT, OSCILATION_MULT, PHASE_MULT, BEAT_PULSE, BLOB,
-} from '../config.js';
+    blobVertex, blobFragment, glowVertex, glowFragment, starVertex, starFragment,
+} from '../shaders/BlobShader.js';
 
-const WORLD_AXIS_UP = new THREE.Vector3(0, 1, 0);
+const { waves: WAVES, ripples: RIPPLES, stars: STARS, variants } = BLOB_SHAPE;
+const SURFACES = ['satin', 'pearl', 'glass'];
 
-function vec3(values, fallback) {
-    return new THREE.Vector3(...(values || [fallback.x, fallback.y, fallback.z]));
+const ease = (seconds, dt) => -Math.expm1(-dt / seconds);
+
+/** An evenly divided unit sphere whose triangles share their corners. */
+function sphereGeometry(detail) {
+    const sphere = new THREE.IcosahedronGeometry(1, detail);
+    sphere.deleteAttribute('normal');
+    sphere.deleteAttribute('uv');
+    const shared = mergeVertices(sphere);
+    sphere.dispose();
+    return shared;
 }
 
-// Hand-authored variants. `Default` deliberately overrides nothing, so the
-// palette falls back to the config values that shipped before the refactor.
-const VARIANTS = [
-    { name: 'Default', params: {} },
-    { name: 'Ember', params: { brightnessMin: [0.6, 0.28, 0.12], contrastMin: [0.35, 0.15, 0.08], oscilationMin: [1.0, 0.45, 0.1], phaseMin: [0.05, 0.0, 0.1], hueOffset: 0.05 } },
-    { name: 'Lagoon', params: { brightnessMin: [0.18, 0.5, 0.55], contrastMin: [0.15, 0.35, 0.4], oscilationMin: [0.2, 0.8, 1.0], phaseMin: [0.1, 0.2, 0.35], hueOffset: 0.15 } },
-    { name: 'Violet', params: { brightnessMin: [0.5, 0.32, 0.62], contrastMin: [0.3, 0.18, 0.36], oscilationMin: [0.9, 0.4, 1.0], phaseMin: [0.15, 0.1, 0.25], hueOffset: 0.25 } },
-    { name: 'Monochrome', params: { brightnessMin: [0.5, 0.5, 0.5], contrastMin: [0.2, 0.2, 0.2], oscilationMin: [1.0, 1.0, 1.0], phaseMin: [0, 0.1, 0.2], hueOffset: 0.0 } },
-];
+function starGeometry(places, seeds, ages) {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(places, 3));
+    geometry.setAttribute('seed', new THREE.Float32BufferAttribute(seeds, 1));
+    geometry.setAttribute('age', new THREE.Float32BufferAttribute(ages, 1));
+    return geometry;
+}
+
+/**
+ * The height each wave should reach for these band levels (0..1). Their sum
+ * never passes BLOB_SHAPE.maxHeight, which keeps the loudest blob in view.
+ */
+function waveHeights(levels, out = []) {
+    let total = 0;
+    WAVES.forEach(({ band, rest, height }, i) => {
+        out[i] = rest + height * levels[band];
+        total += out[i];
+    });
+    const scale = Math.min(1, BLOB_SHAPE.maxHeight / total);
+    for (let i = 0; i < out.length; i++) out[i] *= scale;
+    return out;
+}
 
 class BlobScene extends ThreeVisualizer {
 
     constructor(options) {
-        super(options);
-        this.elapsedTime = 0;
-        this.palette = {
-            brightnessMin: BRIGHTNESS_MIN.clone(),
-            contrastMin: CONTRAST_MIN.clone(),
-            oscilationMin: OSCILATION_MIN.clone(),
-            phaseMin: PHASE_MIN.clone(),
-            hueOffset: 0,
+        super({ ...options, usePostProcess: false });
+        this.uniforms = {
+            radius: { value: BLOB_SHAPE.radius },
+            bend: { value: BLOB_SHAPE.bend },
+            bendPhase: { value: new THREE.Vector3(0, 2, 4) },
+            waves: { value: WAVES.map(({ direction, frequency }, i) => {
+                const { x, y, z } = new THREE.Vector3(...direction).setLength(frequency);
+                return new THREE.Vector4(x, y, z, i * 1.7);
+            }) },
+            heights: { value: WAVES.map(({ rest }) => rest) },
+            ripples: { value: Array.from({ length: RIPPLES.count }, () => new THREE.Vector4(0, 1, 0, 0)) },
+            ripplePower: { value: new Array(RIPPLES.count).fill(0) },
+            surface: { value: 0 },
+            low: { value: new THREE.Color() },
+            mid: { value: new THREE.Color() },
+            high: { value: new THREE.Color() },
+            rim: { value: new THREE.Color() },
+            shift: { value: 0 },
+            glow: { value: 0 },
+            travel: { value: 0 },
+            trail: { value: 0 },
+            turn: { value: 0 },
+            twist: { value: 0 },
+            sparkle: { value: 0 },
+            pixels: { value: 1 },
         };
-        // mutable per-frame state
-        this.uSpeed = 0.3;
-        this.uNoiseStrength = 0.12;
-        this.uNoiseDensity = 1.5;
-        this.uFreq = 0;
-        this.uAmp = 0;
-        this.uOffset = 0.15;
-        this.uHueIntensity = 0.75;
-        this.uAlpha = 1.0;
-        this.uBrightness = new THREE.Vector3();
-        this.uContrast = new THREE.Vector3();
-        this.uOscilation = new THREE.Vector3();
-        this.uPhase = new THREE.Vector3();
+        this.time = 0;
+        this.strength = 0;
+        this.levels = new Array(6).fill(0);
+        this.targets = [];
+        this.nextRipple = 0;
+        this.sinceRipple = Infinity;
 
-        this.applyVariant(this.variants[0], 0);
-    }
+        // Stored as sRGB: eight bits are then enough, at half the bandwidth of
+        // the composer's half float buffers.
+        this.target = new THREE.WebGLRenderTarget(1, 1, {
+            colorSpace: THREE.SRGBColorSpace,
+        });
+        const { vertexShader, fragmentShader } = outputAfter(FXAAShader);
+        this.screen = new FullScreenQuad(new THREE.ShaderMaterial({
+            vertexShader, fragmentShader,
+            uniforms: { tDiffuse: { value: this.target.texture }, resolution: { value: new THREE.Vector2(1, 1) } },
+            depthTest: false, depthWrite: false,
+        }));
 
-    configurePostProcess(handler) {
-        handler.addRenderPass(this.scene, this.camera);
-        handler.addSobelPass();
-        handler.addUnrealBloomPass(0, 0, 0.9);
-        handler.addRGBShiftPass(0, 0);
-        handler.addAfterImagePass();
-        handler.addFXAAPass(); // smooths geometry edges now that MSAA is off
-        // grain, then the sRGB conversion + tone mapping, which must come last
-        handler.addFilmGrainOutputPass(NOISE_MAX, false);
-        // passes added after the handler's constructor never saw setSize:
-        // push the physical size through every target once
-        handler.setSize(this.context.width, this.context.height, this.context.pixelRatio || 1);
+        this.applyVariant(this.variants[0]);
+        this.onResize(this.context.width, this.context.height, this.context.pixelRatio);
     }
 
     build() {
-        this.setupSphere();
-        // background is always built now (mobile included)
-        this.setupBackground();
-    }
+        const { uniforms } = this;
 
-    setupSphere() {
-        const sphereGeometry = new THREE.SphereGeometry(SPHERE_RADIUS, SPHERE_RESOLUTION, SPHERE_RESOLUTION);
-        this.blobUniforms = THREE.UniformsUtils.clone(BlobShader.uniforms);
-        const material = new THREE.ShaderMaterial({
-            vertexShader: BlobShader.vertexShader,
-            fragmentShader: BlobShader.fragmentShader,
-            uniforms: this.blobUniforms,
-            defines: { PI: Math.PI },
-            side: THREE.DoubleSide,
-            transparent: true,
+        this.sphereMesh = new THREE.Mesh(sphereGeometry(BLOB_SHAPE.detail), new THREE.ShaderMaterial({
+            vertexShader: blobVertex, fragmentShader: blobFragment, uniforms,
+            defines: {
+                WAVES: WAVES.length, RIPPLES: RIPPLES.count, RIPPLE_WIDTH: RIPPLES.width.toFixed(3),
+                PEARL: SURFACES.indexOf('pearl'), GLASS: SURFACES.indexOf('glass'),
+            },
+        }));
+
+        // Drawn after the blob, so the depth test skips what it hides.
+        const behind = { uniforms, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false };
+        const glow = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.ShaderMaterial({
+            ...behind, vertexShader: glowVertex, fragmentShader: glowFragment,
+        }));
+        glow.position.z = -BLOB_SHAPE.glow.behind;
+        glow.scale.setScalar(BLOB_SHAPE.glow.radius);
+
+        const heads = [], headSeeds = [], ends = [], endSeeds = [], ages = [];
+        for (let i = 0; i < STARS.count; i++) {
+            // A round field, so turning it never brings an empty corner into view.
+            const angle = Math.random() * Math.PI * 2, out = Math.sqrt(Math.random()) * STARS.radius;
+            const place = [out * Math.cos(angle), out * Math.sin(angle), Math.random() * STARS.depth];
+            const seed = Math.random() ** 2;
+            heads.push(...place);
+            headSeeds.push(seed);
+            for (let j = 0; j < STARS.trail.segments; j++) {
+                ends.push(...place, ...place);
+                endSeeds.push(seed, seed);
+                ages.push(j / STARS.trail.segments, (j + 1) / STARS.trail.segments);
+            }
+        }
+        const starMaterial = (defines) => new THREE.ShaderMaterial({
+            ...behind, vertexShader: starVertex, fragmentShader: starFragment,
+            defines: { STAR_DEPTH: STARS.depth.toFixed(1), ...defines },
         });
-        this.sphereMesh = new THREE.Mesh(sphereGeometry, material);
-        this.scene.add(this.sphereMesh);
-    }
+        const stars = new THREE.Points(starGeometry(heads, headSeeds, new Array(STARS.count).fill(0)), starMaterial());
+        // Each trail is a line back along its star's path, so nothing else smears.
+        this.trails = new THREE.LineSegments(starGeometry(ends, endSeeds, ages),
+            starMaterial({ TRAIL: STARS.trail.light.toFixed(2), TRAIL_FADE: STARS.trail.fade.toFixed(2) }));
 
-    setupBackground() {
-        this.bgUniforms = THREE.UniformsUtils.clone(StarFieldShader.uniforms);
-        const pixelRatio = this.context.pixelRatio || 1;
-        this.bgUniforms['resolution'].value = new THREE.Vector2(this.context.width * pixelRatio, this.context.height * pixelRatio);
-        const material = new THREE.ShaderMaterial({
-            vertexShader: StarFieldShader.vertexShader,
-            fragmentShader: StarFieldShader.fragmentShader,
-            uniforms: this.bgUniforms,
-        });
-        this.background = new THREE.Mesh(new THREE.PlaneGeometry(100, 100), material);
-        this.background.position.z = -20;
-        this.scene.add(this.background);
-    }
-
-    applyVariant(variant, index) {
-        const p = (variant && variant.params) || {};
-        this.palette = {
-            brightnessMin: vec3(p.brightnessMin, BRIGHTNESS_MIN),
-            contrastMin: vec3(p.contrastMin, CONTRAST_MIN),
-            oscilationMin: vec3(p.oscilationMin, OSCILATION_MIN),
-            phaseMin: vec3(p.phaseMin, PHASE_MIN),
-            hueOffset: p.hueOffset || 0,
-        };
-    }
-
-    onUpdate(audio, beats, deltaTime) {
-        this.elapsedTime += deltaTime;
-
-        const sensitivity = this.tuning.audioSensitivity;
-        const level = audio.getRelativeTotal();
-        const displace = sensitivity * (
-            DISPLACE_STRENGTH * audio.getAverage(5) * deltaTime + BEAT_PULSE * beats.strength
-        );
-        const rotate = level * sensitivity * deltaTime * 2.0;
-        this.sphereMesh.rotateOnWorldAxis(WORLD_AXIS_UP, rotate);
-
-        this.updateShaders(audio, displace, level);
-    }
-
-    updateShaders(audio, displace, level = audio.getRelativeTotal()) {
-        const { audioSensitivity: sensitivity, outlineAbove, outlineBelow } = this.tuning;
-        const avg0 = audio.getAverage(0) * sensitivity;
-        const avg1 = audio.getAverage(1) * sensitivity;
-        const avg2 = audio.getAverage(2) * sensitivity;
-        const avg3 = audio.getAverage(3) * sensitivity;
-        const avg4 = audio.getAverage(4) * sensitivity;
-        const avg5 = audio.getAverage(5) * sensitivity;
-        const s = level * sensitivity;
-
-        const palette = this.palette;
-
-        this.uSpeed = avg3 * 0.25;
-        this.uHueIntensity = palette.hueOffset + 0.5 * avg4;
-        this.uFreq = 1 + avg0 * 1.5;
-        this.uAmp = 1 + avg1 * 1.5;
-        this.uOffset = 1.0 - avg5;
-        this.uNoiseStrength = 0.15 + 1.5 * avg2;
-        this.uNoiseDensity = 2.0 * s;
-
-        this.uBrightness.x = palette.brightnessMin.x + BRIGHTNESS_MULT.x * avg3;
-        this.uBrightness.y = palette.brightnessMin.y + BRIGHTNESS_MULT.y * avg1;
-        this.uBrightness.z = palette.brightnessMin.z + BRIGHTNESS_MULT.z * avg0;
-
-        this.uContrast.x = palette.contrastMin.x + CONTRAST_MULT.x * avg2;
-        this.uContrast.y = palette.contrastMin.y + CONTRAST_MULT.y * avg5;
-        this.uContrast.z = palette.contrastMin.z + CONTRAST_MULT.z * avg4;
-
-        this.uOscilation.x = palette.oscilationMin.x + OSCILATION_MULT.x * avg0;
-        this.uOscilation.y = palette.oscilationMin.y + OSCILATION_MULT.y * avg3;
-        this.uOscilation.z = palette.oscilationMin.z + OSCILATION_MULT.z * avg2;
-
-        this.uPhase.x = palette.phaseMin.x + PHASE_MULT.x * avg1;
-        this.uPhase.y = palette.phaseMin.y + PHASE_MULT.y * avg0;
-        this.uPhase.z = palette.phaseMin.z + PHASE_MULT.z * avg2;
-
-        // blob uniforms
-        this.blobUniforms.uTime.value = this.elapsedTime;
-        this.blobUniforms.uDisplace.value = displace;
-        this.blobUniforms.uSpeed.value = this.uSpeed;
-        this.blobUniforms.uNoiseStrength.value = this.uNoiseStrength;
-        this.blobUniforms.uNoiseDensity.value = this.uNoiseDensity;
-        this.blobUniforms.uFreq.value = this.uFreq;
-        this.blobUniforms.uAmp.value = this.uAmp;
-        this.blobUniforms.uOffset.value = this.uOffset;
-        this.blobUniforms.uHue.value = this.uHueIntensity;
-        this.blobUniforms.uAlpha.value = this.uAlpha;
-        this.blobUniforms.uBrightness.value = this.uBrightness;
-        this.blobUniforms.uContrast.value = this.uContrast;
-        this.blobUniforms.uOscilation.value = this.uOscilation;
-        this.blobUniforms.uPhase.value = this.uPhase;
-
-        // post processing
-        // The unscaled level, so a lower sensitivity can still reach the outline.
-        this.postProcess.enableSobelPass(level > outlineAbove && level < outlineBelow);
-        this.postProcess.afterImagePass.uniforms['damp'].value = 0.02 + avg0 * 0.97;
-        const bloomStrength = avg4 * 0.25;
-        this.postProcess.unrealBloomPass.strength = bloomStrength;
-        this.postProcess.unrealBloomPass.enabled = bloomStrength > 0.01;
-        this.postProcess.rgbShiftPass.uniforms['amount'].value = 0.006 * avg1;
-        let rgbAngle = this.postProcess.rgbShiftPass.uniforms['angle'].value;
-        rgbAngle = (rgbAngle + avg0 * 0.02) % Math.PI;
-        this.postProcess.rgbShiftPass.uniforms['angle'].value = rgbAngle;
-        this.postProcess.filmPass.uniforms['intensity'].value = 0.1 + avg3 * (NOISE_MAX - 0.1);
-
-        // background (always updated now)
-        this.bgUniforms['time'].value += s * 0.2;
-        this.bgUniforms['strength'].value = 0.15 * avg2;
-    }
-
-    onResize(width, height, pixelRatio) {
-        if (this.bgUniforms) {
-            this.bgUniforms['resolution'].value.x = width * pixelRatio;
-            this.bgUniforms['resolution'].value.y = height * pixelRatio;
+        for (const layer of [this.sphereMesh, glow, this.trails, stars]) {
+            layer.frustumCulled = false; // The shaders move them.
+            this.scene.add(layer);
         }
     }
-}
 
-const variants = VARIANTS;
+    applyVariant(variant) {
+        for (const name of ['low', 'mid', 'high', 'rim']) this.uniforms[name].value.set(variant[name]);
+        this.uniforms.surface.value = SURFACES.indexOf(variant.surface);
+    }
+
+    onUpdate(audio, beats, dt) {
+        const { uniforms: u, levels, targets } = this;
+        const sensitivity = this.tuning.audioSensitivity;
+        const level = audio.getRelativeTotal() * sensitivity;
+        const follow = ease(BLOB_SHAPE.responseSeconds, dt);
+        this.time += dt;
+        // The overall level jumps from frame to frame: ease it before it sets a speed.
+        this.strength += (level - this.strength) * ease(BLOB_SHAPE.strengthSeconds, dt);
+
+        for (let i = 0; i < levels.length; i++) levels[i] = audio.getAverage(i) * sensitivity;
+        waveHeights(levels, targets);
+        WAVES.forEach(({ band, speed }, i) => {
+            u.heights.value[i] += (targets[i] - u.heights.value[i]) * follow;
+            u.waves.value[i].w = (u.waves.value[i].w + dt * speed * (.35 + levels[band])) % (Math.PI * 2);
+        });
+        const phase = u.bendPhase.value;
+        phase.set((this.time * .31) % (Math.PI * 2), (2 + this.time * .23) % (Math.PI * 2), (4 + this.time * .19) % (Math.PI * 2));
+
+        this.updateRipples(beats, sensitivity, dt);
+
+        u.radius.value += (BLOB_SHAPE.radius * (1 + BLOB_SHAPE.swell * Math.min(1, level)) - u.radius.value) * follow;
+        u.glow.value += (Math.min(1, levels[0]) - u.glow.value) * follow;
+        u.shift.value = .18 * Math.sin(this.time * .21);
+        u.sparkle.value = .5 * levels[5];
+        const starSpeed = STARS.idleSpeed + STARS.speed * this.strength;
+        u.travel.value = (u.travel.value + dt * starSpeed) % STARS.depth;
+        // Squared, because most music sits near full level: it sets loud passages apart.
+        const turnSpeed = STARS.turnSpeed * this.strength ** 2;
+        u.turn.value = (u.turn.value + dt * turnSpeed) % (Math.PI * 2);
+        // A trail covers the last moments of both motions.
+        const settle = ease(STARS.trail.easeSeconds, dt);
+        u.trail.value += (starSpeed * STARS.trail.seconds - u.trail.value) * settle;
+        u.twist.value += (turnSpeed * STARS.trail.seconds - u.twist.value) * settle;
+        this.sphereMesh.rotation.y = (this.sphereMesh.rotation.y + dt * (.1 + .6 * this.strength)) % (Math.PI * 2);
+    }
+
+    updateRipples(beats, sensitivity, dt) {
+        const ripples = this.uniforms.ripples.value, power = this.uniforms.ripplePower.value;
+        for (let i = 0; i < ripples.length; i++) {
+            ripples[i].w += dt * RIPPLES.speed;
+            power[i] *= Math.exp(-dt / RIPPLES.fadeSeconds);
+        }
+        this.sinceRipple += dt;
+        if (!beats.onBeat || this.sinceRipple < RIPPLES.interval) return;
+        const turn = this.time * 1.9, y = .6 * Math.sin(this.time * 1.3), flat = Math.sqrt(1 - y * y);
+        // It starts just short of the surface, so it rises instead of popping up.
+        ripples[this.nextRipple].set(flat * Math.sin(turn), y, flat * Math.cos(turn), -2 * RIPPLES.width);
+        power[this.nextRipple] = RIPPLES.height * Math.min(1, beats.strength * sensitivity);
+        this.nextRipple = (this.nextRipple + 1) % ripples.length;
+        this.sinceRipple = 0;
+    }
+
+    render() {
+        const { renderer } = this;
+        renderer.setRenderTarget(this.target);
+        renderer.render(this.scene, this.camera);
+        renderer.setRenderTarget(null);
+        this.screen.render(renderer);
+    }
+
+    onResize(width = 1, height = 1, pixelRatio = 1) {
+        const across = Math.max(1, Math.floor(width * pixelRatio)), down = Math.max(1, Math.floor(height * pixelRatio));
+        this.target.setSize(across, down);
+        this.screen.material.uniforms.resolution.value.set(1 / across, 1 / down);
+        // Step back on a portrait phone so the lobes stay in the picture.
+        this.camera.zoom = Math.min(1, width / height * 1.05);
+        this.camera.updateProjectionMatrix();
+        this.uniforms.pixels.value = pixelRatio * Math.max(1, Math.min(width, height) / 720);
+    }
+
+    onDispose() {
+        this.target.dispose();
+        this.screen.material.dispose();
+        this.screen.dispose();
+    }
+}
 
 const blobSceneDefinition = {
     id: 'blob',
@@ -230,9 +255,8 @@ const blobSceneDefinition = {
         variants,
         renderer: ctx.renderer,
         context: ctx,
-        usePostProcess: true,
         tuning: BLOB,
     }),
 };
 
-export { BlobScene, blobSceneDefinition };
+export { BlobScene, blobSceneDefinition, waveHeights };
