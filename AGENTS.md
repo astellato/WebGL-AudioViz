@@ -57,7 +57,8 @@ scripts/
     AudioAnalyzer.js  our analysis: spectrum, per-band levels, beat packet
     BeatDetector.js   spectral-flux onset detector
   scenes/
-    index.js          SCENE_DEFINITIONS — the lineup, in order
+    index.js          SCENE_DEFINITIONS — the lineup, in order;
+                      SHELVED_DEFINITIONS — kept, but out of the lineup
     ThreeVisualizer.js  base class for the three.js scenes
     BlobScene.js, FairyDustScene.js, TunnelScene.js,
     LightFallScene.js, ParticleDanceScene.js,

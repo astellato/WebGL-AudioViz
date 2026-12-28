@@ -30,10 +30,15 @@ const SCENE_DEFINITIONS = [
     butterchurnSceneDefinition,
     witnessVaultDefinition,
     sunsetDriveDefinition,
-    christmasDefinition,
     polyworldDefinition,
     rectGrooveDefinition,
     worldsEndDefinition,
 ];
 
-export { SCENE_DEFINITIONS };
+// Out of the lineup but kept working: the bench still finds them here. To bring
+// one back, move it up into SCENE_DEFINITIONS.
+const SHELVED_DEFINITIONS = [
+    christmasDefinition,
+];
+
+export { SCENE_DEFINITIONS, SHELVED_DEFINITIONS };
