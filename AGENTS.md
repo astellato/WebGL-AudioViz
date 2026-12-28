@@ -62,7 +62,7 @@ scripts/
     BlobScene.js, FairyDustScene.js, TunnelScene.js,
     LightFallScene.js, ParticleDanceScene.js,
     WitnessVaultScene.js, SunsetDriveScene.js,
-    RectGrooveScene.js  three.js scenes
+    RectGrooveScene.js, WorldsEndScene.js  three.js scenes
     ButterchurnScene.js / ButterchurnSupport.js  Milkdrop via Butterchurn
   shaders/            GLSL for the three.js scenes
   config.js           read-only tuning constants

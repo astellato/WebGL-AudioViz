@@ -19,6 +19,7 @@ import { sunsetDriveDefinition } from './SunsetDriveScene.js';
 import { christmasDefinition } from './ChristmasScene.js';
 import { polyworldDefinition } from './PolyworldScene.js';
 import { rectGrooveDefinition } from './RectGrooveScene.js';
+import { worldsEndDefinition } from './WorldsEndScene.js';
 
 const SCENE_DEFINITIONS = [
     blobSceneDefinition,
@@ -32,6 +33,7 @@ const SCENE_DEFINITIONS = [
     christmasDefinition,
     polyworldDefinition,
     rectGrooveDefinition,
+    worldsEndDefinition,
 ];
 
 export { SCENE_DEFINITIONS };

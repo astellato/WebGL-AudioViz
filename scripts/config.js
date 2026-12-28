@@ -123,6 +123,75 @@ export const RECT_GROOVE = {
     ],
 };
 
+// World's End: distances are in radii of the sphere, which sits at the origin.
+export const WORLDS_END = {
+    rings: 86,
+    // The rings spread by the same share each time, so the pattern looks alike
+    // at every distance. start is inside the sphere, where new rings are born.
+    surface: { start: .66, growth: .053, base: -.5, well: .35, bowl: .0066 },
+    // Arms round the sphere. In the net they are all alike; loose, each has
+    // chevrons `period` columns wide on every `stride`th ring, raised by
+    // `lift` cells. Flat arms are straight rungs. Every period is even.
+    arms: [
+        { cells: 8, period: 8, stride: 4, lift: -.4, flat: true },
+        { cells: 16, period: 2, stride: 1, lift: .4 },
+        { cells: 16, period: 4, stride: 2, lift: 1.4 },
+        { cells: 8, period: 8, stride: 4, lift: 0 },
+        { cells: 20, period: 2, stride: 1, lift: .8 },
+        { cells: 4, period: 4, stride: 2, lift: .3, flat: true },
+        { cells: 16, period: 4, stride: 2, lift: .2 },
+        { cells: 14, period: 2, stride: 1, lift: 1.6 },
+        { cells: 6, period: 6, stride: 4, lift: -.3, flat: true },
+        { cells: 16, period: 8, stride: 4, lift: .6 },
+        { cells: 18, period: 2, stride: 1, lift: 0 },
+        { cells: 12, period: 4, stride: 2, lift: -.4 },
+        { cells: 14, period: 2, stride: 1, lift: 1 },
+    ],
+    zigzag: { near: .85, far: .6 },     // depth in rings, per half period
+    // Rings a second. repeat: a whole number of every stride, and even.
+    flow: { idle: .15, energy: .5, repeat: 4 },
+    // Every ring turns at the pace of its own band, in radians a second: idle,
+    // more by its level, and up to surge more or less by how far it stands from
+    // what is usual; contrast: how small a change already counts.
+    // tie and home: how fast a ring falls back in with its neighbours, and with
+    // the whole net. rings: the first plays the lowest band, the last the
+    // highest; spectrum: those bands, as shares of the analyzer's bins.
+    turn: {
+        idle: .012, level: .08, surge: .45, contrast: 7, tie: 8, home: .8,
+        attackSeconds: .05, releaseSeconds: .3, usualSeconds: 2,
+        rings: [6, 72], spectrum: { from: .002, to: .4 },
+    },
+    swell: .035,                        // how much the sphere grows with the bass
+    history: { rate: 60, samples: 160, secondsPerRing: .03 },
+    drive: { attackSeconds: .07, releaseSeconds: .35, beatSeconds: .22, energySeconds: 1.2, bassSeconds: .15 },
+    // Radians and radians a second.
+    camera: {
+        fov: 48, minAcross: 38, yaw: .6, orbit: .03, orbitEnergy: .05,
+        pitch: .56, pitchSwing: .3, distance: 9.6, distanceSwing: 2.8, roll: .5,
+    },
+    // Where the sphere sits in the picture, as shares of half its width and
+    // height: it circles the middle at `reach`, out and in by `sway`, a little
+    // high so that the folds fill the foreground. from, pace: radians, a second.
+    frame: { reach: [.5, .42], sway: .16, high: .06, from: .7, pace: .055 },
+    // Every so often it comes to the middle for a while, easing in and out.
+    centre: { everySeconds: 80, seconds: 18 },
+    // Now and then it slides out toward the side it is on: when the music
+    // changes, at most once in restSeconds, and otherwise once in everySeconds.
+    glance: { slide: .36, seconds: 8, restSeconds: 90, everySeconds: 150 },
+    change: { bands: AUDIO_LEVELS, fastSeconds: .6, slowSeconds: 5, threshold: .12, cooldownSeconds: 6 },
+    // loose: how much sooner the net comes undone. stroke: a loose line's half
+    // width, as a share of a cell. pen: the least it may be, as a share of the
+    // screen's shorter side. relief: how far the arms' lifts
+    // part them in height. quiet: ink left in silence. twist: of the spiral, near
+    // and far.
+    variants: [
+        { name: 'Folded', paper: '#1d1d1d', ink: '#e8e8e8', orb: '#000000', loose: -.7, stroke: 0, pen: .0008, relief: 1, quiet: .5, twist: [.12, .05] },
+        { name: 'Void', paper: '#000000', ink: '#ffffff', orb: '#000000', loose: -.12, stroke: .035, pen: .0008, relief: 1, quiet: .5, twist: [.2, .12] },
+        { name: 'Unravelled', paper: '#000000', ink: '#ffffff', orb: '#000000', loose: 1, stroke: .1, pen: .0011, relief: 2.2, quiet: .7, twist: [1.1, .12] },
+        { name: 'Paper', paper: '#e9e9e6', ink: '#0a0a0a', orb: '#000000', loose: .06, stroke: .06, pen: .0012, relief: 1, quiet: .88, twist: [.2, .12] },
+    ],
+};
+
 export const CHRISTMAS = {
     tourSeconds: 127,
     // One roll per visit to the window and globe, independent of frame rate.
