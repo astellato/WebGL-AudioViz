@@ -82,6 +82,47 @@ export const POLYWORLD = {
     ],
 };
 
+// Rect Groove: a lattice of outlined cubes that the music stretches into bars.
+// Distances are in cells of the lattice.
+export const RECT_GROOVE = {
+    size: 7,                    // boxes along each edge; odd, so all three axes weave alike
+    fov: 36, pitch: .615,       // radians; .615 looks straight down the cube's diagonal
+    radius: 6.45,               // of the sphere the camera keeps in view
+    pen: .0013,                 // half an outline's width, as a share of the shorter side
+    bloom: [.25, .4, .55],
+    // The music runs outward from the middle, this much later per cell.
+    history: { rate: 60, samples: 96, secondsPerCell: .13 },
+    // What a box hears: some of its band's level, and more of how far that is
+    // from where it has lately settled.
+    drive: {
+        level: .5, contrast: 2, settleSeconds: 2.5,
+        attackSeconds: .045, releaseSeconds: .16, beatSeconds: .17,
+    },
+    // How far each axis is pulled from cubes to bars: by how loud the music
+    // stands in its recent range, by the axis' own two bands, and by onsets.
+    stretch: {
+        standing: .65, own: 1.1, kick: .65, spill: .35, hold: .5,
+        energySeconds: .4, rangeSeconds: 12, minRange: .25, presentAt: .2,
+        kickSeconds: .22, attackSeconds: .06, releaseSeconds: .22,
+    },
+    // Sides of a cube: in silence, from quiet to loud, and an anchor's share of
+    // that once the bars are out. Under 1, so neighbours never touch.
+    cube: { rest: .34, min: .07, max: .94, anchor: .3 },
+    // share: what a silent bar still claims of its line. reach: how far a loud
+    // line runs out past the cube.
+    bar: { share: .05, reach: 3.4, thin: .16, thick: .38, gap: .2, minGap: .05 },
+    sway: .22, nod: .1, leanSeconds: .7, punch: .045,   // the camera's answers, in radians and as a share of distance
+    change: { bands: AUDIO_LEVELS, fastSeconds: .6, slowSeconds: 5, threshold: .12, cooldownSeconds: 6 },
+    turnSeconds: 1.7,
+    // low, mid, high: bottom to top of the lattice. hot: a beat passing through.
+    variants: [
+        { name: 'Brass and Sky', low: '#1eaaff', mid: '#6fd08a', high: '#ffc400', hot: '#fff3c4', paper: '#050505' },
+        { name: 'Coral', low: '#ff6f50', mid: '#ff7f60', high: '#ff9270', hot: '#ffe3d2', paper: '#050505' },
+        { name: 'Ultraviolet', low: '#5b3dff', mid: '#b43dff', high: '#ff3fa8', hot: '#c9fbff', paper: '#06030d' },
+        { name: 'Blueprint', low: '#5fa9ff', mid: '#8cc4ff', high: '#d8efff', hot: '#ffd98a', paper: '#071a3a' },
+    ],
+};
+
 export const CHRISTMAS = {
     tourSeconds: 127,
     // One roll per visit to the window and globe, independent of frame rate.
