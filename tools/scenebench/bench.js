@@ -36,8 +36,9 @@ async function bench(options) {
     } = options;
     const shotSet = new Set(shots);
 
-    const { SCENE_DEFINITIONS } = await import(/* @vite-ignore */ `${root}/scenes/index.js`);
-    const def = SCENE_DEFINITIONS.find((d) => d.id === id);
+    // A --base ref may predate the shelf.
+    const { SCENE_DEFINITIONS, SHELVED_DEFINITIONS = [] } = await import(/* @vite-ignore */ `${root}/scenes/index.js`);
+    const def = [...SCENE_DEFINITIONS, ...SHELVED_DEFINITIONS].find((d) => d.id === id);
     if (!def) throw new Error(`no scene ${id} in ${root}`);
 
     const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: shotSet.size > 0 });
