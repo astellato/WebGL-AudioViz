@@ -18,6 +18,7 @@ import { witnessVaultDefinition } from './WitnessVaultScene.js';
 import { sunsetDriveDefinition } from './SunsetDriveScene.js';
 import { christmasDefinition } from './ChristmasScene.js';
 import { polyworldDefinition } from './PolyworldScene.js';
+import { rectGrooveDefinition } from './RectGrooveScene.js';
 
 const SCENE_DEFINITIONS = [
     blobSceneDefinition,
@@ -30,6 +31,7 @@ const SCENE_DEFINITIONS = [
     sunsetDriveDefinition,
     christmasDefinition,
     polyworldDefinition,
+    rectGrooveDefinition,
 ];
 
 export { SCENE_DEFINITIONS };

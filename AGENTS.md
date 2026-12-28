@@ -61,7 +61,8 @@ scripts/
     ThreeVisualizer.js  base class for the three.js scenes
     BlobScene.js, FairyDustScene.js, TunnelScene.js,
     LightFallScene.js, ParticleDanceScene.js,
-    WitnessVaultScene.js, SunsetDriveScene.js  three.js scenes
+    WitnessVaultScene.js, SunsetDriveScene.js,
+    RectGrooveScene.js  three.js scenes
     ButterchurnScene.js / ButterchurnSupport.js  Milkdrop via Butterchurn
   shaders/            GLSL for the three.js scenes
   config.js           read-only tuning constants
