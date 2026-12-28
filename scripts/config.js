@@ -5,8 +5,6 @@
     (uniform values, scene handles, timing) lives on AudioSphereApp.
 */
 
-import { Vector3 } from 'three';
-
 // FFT 2048 gives ~23 Hz bins at 48 kHz. The log spaced bands and the beat
 // detector both work below ~100 Hz, which 512 (94 Hz bins) cannot resolve: at
 // 512 the lowest bands collapse onto one bin and beat recall drops sharply.
@@ -153,12 +151,6 @@ export const CHRISTMAS = {
 // default track fade out, short enough not to feel sluggish.
 export const AUDIO_FADE_SECONDS = 0.4;
 
-export const SPHERE_RADIUS = 0.25;
-export const SPHERE_RESOLUTION = 128;
-
-// Sphere radial displacement, pushed to the GPU via the uDisplace uniform
-export const DISPLACE_STRENGTH = 20;
-
 // Clamp frame gaps (tab refocus, GC stalls) to keep motion stable
 export const MAX_DELTA_TIME = 0.05;
 
@@ -166,30 +158,57 @@ export const MAX_DELTA_TIME = 0.05;
 export const MAX_PIXEL_RATIO_DESKTOP = 2;
 export const MAX_PIXEL_RATIO_MOBILE = 1.5;
 
-export const NOISE_MAX = 1.0;
-
 export const CAMERA_FOV = 75;
 export const CAMERA_NEAR = 0.1;
 export const CAMERA_FAR = 1000;
 export const CAMERA_Z = 3;
 
-// Blob shader color-palette base values. AudioSphereApp copies these into
-// mutable state at startup and modulates them from the audio analyzer.
-export const BRIGHTNESS_MIN = new Vector3(0.5, 0.5, 0.4);
-export const CONTRAST_MIN = new Vector3(0.2, 0.4, 0.2);
-export const OSCILATION_MIN = new Vector3(1.0, 0.7, 0);
-export const PHASE_MIN = new Vector3(0, 0.10, 0.20);
-
-export const BRIGHTNESS_MULT = new Vector3(0.3, 0.1, 0.1);
-export const CONTRAST_MULT = new Vector3(0.3, 0.3, 0.3);
-export const OSCILATION_MULT = new Vector3(1, 0.2, 1);
-export const PHASE_MULT = new Vector3(0.4, 0.4, 0.4);
-
 // Blob knobs a host may adjust per platform (the scene's `tuning`).
 export const BLOB = {
-    audioSensitivity: 1,    // scales the band levels and overall level the blob reacts to
-    outlineAbove: 0.9,      // the outline (Sobel) pass shows while the unscaled
-    outlineBelow: 0.98,     // overall level is strictly between these two
+    audioSensitivity: 1,    // scales everything the blob reacts to
+};
+
+export const BLOB_SHAPE = {
+    detail: 31,             // cuts per edge of the icosahedron it starts as
+    radius: .84,
+    swell: .16,             // growth at full level
+    glow: { radius: 4.4, behind: 2.6 },
+    bend: .3,               // keeps the waves from reading as straight stripes
+    responseSeconds: .07,   // how quickly the shape follows a band
+    strengthSeconds: .25,   // how quickly the turning and the stars follow the overall level
+    maxHeight: .72,         // most the waves may add up to
+    // One wave per band. Heights are in e-folds of the radius (.1 is about 10%):
+    // rest is the wave in silence, height what a full band adds.
+    waves: [
+        { band: 0, direction: [.3, 1, .2], frequency: 1.9, rest: .06, height: .25, speed: 2 },
+        { band: 1, direction: [1, -.2, .5], frequency: 2.6, rest: .05, height: .24, speed: 2.5 },
+        { band: 2, direction: [-.5, .4, 1], frequency: 3.6, rest: .03, height: .21, speed: 3.1 },
+        { band: 3, direction: [.8, .9, -.4], frequency: 4.6, rest: .01, height: .15, speed: 3.6 },
+        { band: 4, direction: [-1, .5, .7], frequency: 6.8, rest: 0, height: .045, speed: 4.6 },
+        { band: 5, direction: [.2, -.7, 1], frequency: 9, rest: 0, height: .024, speed: 5.6 },
+    ],
+    // Rings sent out by beats, at most one per interval.
+    ripples: { count: 2, height: .2, width: .3, speed: 3, fadeSeconds: .5, interval: .3 },
+    stars: {
+        count: 200, radius: 13, depth: 16, idleSpeed: .25, speed: 1.6,
+        turnSpeed: .3,      // radians per second around the line of sight at full level, none in silence
+        // A trail reaches back to where its star was this many seconds ago, so
+        // louder music draws longer ones. light: its brightness next to the star.
+        // fade: how steeply it dims along its length (1 is even).
+        trail: { seconds: 1.1, segments: 5, easeSeconds: .3, light: .8, fade: 3 },
+    },
+    // Saved by position: add new ones at the end. low, mid and high colour the
+    // surface from its dents to its peaks (pearl uses only mid); rim lights the
+    // edges and the glow behind.
+    variants: [
+        { name: 'Default', surface: 'satin', low: '#3a1fd0', mid: '#ff3d9a', high: '#ffd84a', rim: '#6fd0ff' },
+        { name: 'Ember', surface: 'satin', low: '#5a0f1e', mid: '#f0451c', high: '#ffc65a', rim: '#ff8a4a' },
+        { name: 'Lagoon', surface: 'satin', low: '#0b2f7a', mid: '#0fa6b4', high: '#b6f7c1', rim: '#7fe9ff' },
+        { name: 'Violet', surface: 'satin', low: '#2a1266', mid: '#8f45e8', high: '#ffb0e6', rim: '#b9a2ff' },
+        { name: 'Monochrome', surface: 'satin', low: '#26282c', mid: '#8b9097', high: '#f4f5f7', rim: '#cfd6e0' },
+        { name: 'Pearl', surface: 'pearl', low: '#cdcbd9', mid: '#cdcbd9', high: '#cdcbd9', rim: '#6fd0ff' },
+        { name: 'Glass', surface: 'glass', low: '#3a1fd0', mid: '#ff3d9a', high: '#ffd84a', rim: '#6fd0ff' },
+    ],
 };
 
 // Beat detection (spectral flux + adaptive threshold). Starting values;
@@ -224,9 +243,6 @@ export const TEMPO_MIN_BPM = 60;
 export const TEMPO_MAX_BPM = 200;
 export const TEMPO_COMB_TEETH = 4;
 export const TEMPO_INTERVAL_SECONDS = 1;
-
-// Extra blob displacement added on a beat (Phase 1 pill)
-export const BEAT_PULSE = 0.15;
 
 // Control state / drift
 export const STORAGE_KEY = 'audioviz.control.v1';
